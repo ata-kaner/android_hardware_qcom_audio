@@ -188,6 +188,7 @@ int sec_set_voip_effect_videocall(struct audio_device *adev);
 
 bool sec_is_call_forwarding(struct audio_device *adev);
 void sec_set_call_forwarding(struct audio_device *adev, bool enable);
+void sec_convert_8_24_format(int dir, void *buf, size_t bytes);
 
 #else
 
@@ -310,6 +311,9 @@ static inline int sec_set_voip_effect_videocall(struct audio_device *adev __unus
 static inline bool sec_is_call_forwarding(struct audio_device *adev __unused) { return false; }
 static inline void sec_set_call_forwarding(struct audio_device *adev __unused,
                                            bool enable __unused) {}
+static inline void sec_convert_8_24_format(int dir __unused,
+                                           void *buf __unused,
+                                           size_t bytes __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

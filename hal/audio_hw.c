@@ -6038,6 +6038,9 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer,
         }
     }
 
+    if (out->format == AUDIO_FORMAT_PCM_8_24_BIT && out->convert_buffer == NULL)
+        sec_convert_8_24_format(0, (void *)buffer, bytes);
+
     if (is_offload_usecase(out->usecase)) {
         ALOGVV("copl(%p): writing buffer (%zu bytes) to compress device", out, bytes);
         if (out->send_new_metadata) {

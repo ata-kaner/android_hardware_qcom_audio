@@ -2337,3 +2337,28 @@ void sec_set_call_forwarding(struct audio_device *adev, bool enable)
     sec_set_mixer_value_int(adev, "MultiMedia1 Mixer VOC_REC_DL", 1);
     sec_set_mixer_value_int(adev, mixer_ctl, 1);
 }
+
+/*
+ * Convert between Android AUDIO_FORMAT_PCM_8_24_BIT (Q8.24, LSB-aligned in
+ * 32-bit word) and Q6ASM S24_LE / S32_LE (Q24.8, MSB-aligned in bits [31:8]).
+ * dir == 0: playback (Q8.24 -> Q24.8, shift left by 8)
+ * dir != 0: capture  (Q24.8 -> Q8.24, arithmetic shift right by 8)
+ */
+void sec_convert_8_24_format(int dir, void *buf, size_t bytes)
+{
+    if (!buf || bytes < sizeof(int32_t)) {
+        ALOGW("%s: invalid buffer or size (%zu)", __func__, bytes);
+        return;
+    }
+
+    size_t samples = bytes / sizeof(int32_t);
+    if (dir) {
+        int32_t *p = (int32_t *)buf;
+        for (size_t i = 0; i < samples; i++)
+            p[i] >>= 8;
+    } else {
+        uint32_t *p = (uint32_t *)buf;
+        for (size_t i = 0; i < samples; i++)
+            p[i] <<= 8;
+    }
+}
