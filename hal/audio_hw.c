@@ -340,6 +340,9 @@ const uint32_t format_to_bitwidth_table[AUDIO_MAX_PCM_FORMATS] = {
 
 const char * const use_case_table[AUDIO_USECASE_MAX] = {
     [USECASE_AUDIO_PLAYBACK_DEEP_BUFFER] = "deep-buffer-playback",
+#ifdef SEC_AUDIO_ENABLED
+    [USECASE_AUDIO_PLAYBACK_PRIMARY] = "primary-playback",
+#endif
     [USECASE_AUDIO_PLAYBACK_LOW_LATENCY] = "low-latency-playback",
     [USECASE_AUDIO_PLAYBACK_WITH_HAPTICS] = "audio-with-haptics-playback",
     [USECASE_AUDIO_PLAYBACK_HAPTICS] = "haptics-playback",
@@ -429,6 +432,9 @@ const char * const use_case_table[AUDIO_USECASE_MAX] = {
     [USECASE_AUDIO_PLAYBACK_FRONT_PASSENGER] = "front-passenger-playback",
     [USECASE_AUDIO_PLAYBACK_REAR_SEAT] = "rear-seat-playback",
     [USECASE_AUDIO_FM_TUNER_EXT] = "fm-tuner-ext",
+#ifdef SEC_AUDIO_ENABLED
+    [USECASE_AUDIO_SPKR_VI_FEEDBACK] = "spkr-vi-feedback",
+#endif
 };
 
 static const audio_usecase_t offload_usecases[] = {

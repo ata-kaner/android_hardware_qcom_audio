@@ -391,6 +391,9 @@ struct  spkr_device_chmap {
 static int pcm_device_table[AUDIO_USECASE_MAX][2] = {
     [USECASE_AUDIO_PLAYBACK_DEEP_BUFFER] = {DEEP_BUFFER_PCM_DEVICE,
                                             DEEP_BUFFER_PCM_DEVICE},
+#ifdef SEC_AUDIO_ENABLED
+    [USECASE_AUDIO_PLAYBACK_PRIMARY] = {24, 24},
+#endif
     [USECASE_AUDIO_PLAYBACK_WITH_HAPTICS] = {AUDIO_HAPTICS_PCM_DEVICE,
                                              AUDIO_HAPTICS_PCM_DEVICE},
     [USECASE_AUDIO_PLAYBACK_HAPTICS] = {HAPTICS_PCM_DEVICE,
@@ -519,6 +522,9 @@ static int pcm_device_table[AUDIO_USECASE_MAX][2] = {
     [USECASE_AUDIO_PLAYBACK_REAR_SEAT] = {REAR_SEAT_PCM_DEVICE,
                                           REAR_SEAT_PCM_DEVICE},
     [USECASE_AUDIO_FM_TUNER_EXT] = {-1, -1},
+#ifdef SEC_AUDIO_ENABLED
+    [USECASE_AUDIO_SPKR_VI_FEEDBACK] = {-1, 1},
+#endif
 };
 
 /* Array to store sound devices */
@@ -1358,6 +1364,9 @@ static char * hw_interface_table[SND_DEVICE_MAX] = {0};
 
 static struct name_to_index usecase_name_index[AUDIO_USECASE_MAX] = {
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_DEEP_BUFFER)},
+#ifdef SEC_AUDIO_ENABLED
+    {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_PRIMARY)},
+#endif
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_WITH_HAPTICS)},
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_HAPTICS)},
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_LOW_LATENCY)},
@@ -1422,6 +1431,9 @@ static struct name_to_index usecase_name_index[AUDIO_USECASE_MAX] = {
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_PHONE)},
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_FRONT_PASSENGER)},
     {TO_NAME_INDEX(USECASE_AUDIO_PLAYBACK_REAR_SEAT)},
+#ifdef SEC_AUDIO_ENABLED
+    {TO_NAME_INDEX(USECASE_AUDIO_SPKR_VI_FEEDBACK)},
+#endif
 };
 
 static const struct name_to_index usecase_type_index[USECASE_TYPE_MAX] = {
