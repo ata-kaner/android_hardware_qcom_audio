@@ -37,6 +37,23 @@ struct sec_audio_device {
     bool spk_amp_muted;
     bool dsm_tx_enabled;
     struct pcm *dsm_tx_pcm;
+
+    /* Voice / IMS / Dual-SIM state */
+    unsigned int cur_modem;
+    audio_usecase_t modem_usecase[2];
+    int vsid_map[2];
+    int tty_mode_sim[2];
+    int call_band; /* 0: NB, 1: WB, 2: SWB/EVS */
+    bool voip_wifi;
+    bool csvt_mode;
+    bool fmc_mode;
+    bool real_call;
+    bool extra_volume;
+    bool voip_extra_volume;
+    bool all_sound_mute;
+    bool nb_quality;
+    bool ringbacktone;
+    int voice_device_info;
 };
 
 struct sec_stream_out {
@@ -71,6 +88,17 @@ void sec_dsm_spkr_prot_control_tx_topology(bool enable, struct audio_device *ade
 void sec_dsm_spkr_prot_feedback_enable(struct audio_device *adev,
                                        snd_device_t snd_device, bool enable);
 
+int sec_set_mixer_value_int(struct audio_device *adev, const char *ctl_name, int val);
+int sec_voice_set_device_info(struct audio_device *adev, struct listnode *device_list);
+void sec_voice_reset_device_info(struct audio_device *adev);
+int sec_voice_set_rx_mute(struct audio_device *adev, bool mute);
+int sec_platform_set_nb_quality(struct audio_device *adev, bool enable);
+int sec_voice_set_parameters(struct audio_device *adev, struct str_parms *parms);
+void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
+                        struct str_parms *reply);
+bool sec_add_specific_backend_name(struct audio_device *adev, char *mixer_path,
+                                   size_t max_len, snd_device_t snd_device, int uc_type);
+
 #else
 
 static inline int sec_adev_open(struct audio_device *adev __unused) { return 0; }
@@ -98,6 +126,23 @@ static inline void sec_out_set_parameters(struct stream_out *out __unused,
 static inline void sec_dsm_spkr_prot_feedback_enable(struct audio_device *adev __unused,
                                                      snd_device_t snd_device __unused,
                                                      bool enable __unused) {}
+static inline int sec_voice_set_device_info(struct audio_device *adev __unused,
+                                            struct listnode *device_list __unused) { return 0; }
+static inline void sec_voice_reset_device_info(struct audio_device *adev __unused) {}
+static inline int sec_voice_set_rx_mute(struct audio_device *adev __unused,
+                                        bool mute __unused) { return 0; }
+static inline int sec_platform_set_nb_quality(struct audio_device *adev __unused,
+                                              bool enable __unused) { return 0; }
+static inline int sec_voice_set_parameters(struct audio_device *adev __unused,
+                                           struct str_parms *parms __unused) { return 0; }
+static inline void sec_get_parameters(struct audio_device *adev __unused,
+                                      struct str_parms *query __unused,
+                                      struct str_parms *reply __unused) {}
+static inline bool sec_add_specific_backend_name(struct audio_device *adev __unused,
+                                                 char *mixer_path __unused,
+                                                 size_t max_len __unused,
+                                                 snd_device_t snd_device __unused,
+                                                 int uc_type __unused) { return false; }
 
 #endif /* SEC_AUDIO_ENABLED */
 

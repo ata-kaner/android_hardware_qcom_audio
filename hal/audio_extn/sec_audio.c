@@ -21,9 +21,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <cutils/properties.h>
 #include <log/log.h>
 
 #include "audio_hw.h"
+#include "audio_extn.h"
 #include "platform.h"
 #include "platform_api.h"
 #include "voice.h"
@@ -66,6 +68,12 @@ int sec_adev_open(struct audio_device *adev)
     sdev->dual_spk_left_power_enabled = true;
     sdev->upper_spk_amp_muted = false;
     sdev->spk_amp_muted = false;
+    sdev->cur_modem = 0;
+    sdev->modem_usecase[0] = USECASE_VOICEMMODE1_CALL;
+    sdev->modem_usecase[1] = USECASE_VOICEMMODE2_CALL;
+    sdev->tty_mode_sim[0] = TTY_MODE_OFF;
+    sdev->tty_mode_sim[1] = TTY_MODE_OFF;
+    sdev->voice_device_info = -1;
 
     adev->sec_adev = sdev;
     g_sec_adev_inst = adev;
@@ -344,5 +352,405 @@ void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms)
         adev->sec_adev->dual_spk_left_power_enabled = (strcmp(value, "true") == 0);
         sec_set_speaker_amp_control(adev);
         pthread_mutex_unlock(&adev->lock);
+    }
+}
+
+int sec_set_mixer_value_int(struct audio_device *adev, const char *ctl_name, int val)
+{
+    struct mixer_ctl *ctl;
+
+    if (!adev || !adev->mixer || !ctl_name)
+        return -EINVAL;
+
+    ctl = mixer_get_ctl_by_name(adev->mixer, ctl_name);
+    if (!ctl) {
+        ALOGE("%s: Failed to get %s", __func__, ctl_name);
+        return -EINVAL;
+    }
+
+    ALOGV("%s: set %s as %d", __func__, ctl_name, val);
+    return mixer_ctl_set_value(ctl, 0, val);
+}
+
+static bool sec_is_headset_out_device_type(struct listnode *device_list)
+{
+    return compare_device_type(device_list, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+           compare_device_type(device_list, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+           compare_device_type(device_list, AUDIO_DEVICE_OUT_USB_HEADSET) ||
+           compare_device_type(device_list, AUDIO_DEVICE_OUT_USB_DEVICE);
+}
+
+static int sec_voice_get_device_type(struct listnode *device_list)
+{
+    int dev_type = -1;
+
+    if (!device_list)
+        return -1;
+
+    if (is_audio_out_device_type(device_list)) {
+        if (is_single_device_type_equal(device_list, AUDIO_DEVICE_OUT_SPEAKER))
+            dev_type = 1;
+        else if (sec_is_headset_out_device_type(device_list))
+            dev_type = 2;
+        else if (is_sco_out_device_type(device_list))
+            dev_type = 3;
+        else if (is_single_device_type_equal(device_list, AUDIO_DEVICE_OUT_EARPIECE))
+            dev_type = 4;
+        else
+            dev_type = 0;
+    }
+
+    ALOGI("%s: device 0x%x device_type = [%d]", __func__,
+          get_device_types(device_list), dev_type);
+    return dev_type;
+}
+
+int sec_voice_set_device_info(struct audio_device *adev, struct listnode *device_list)
+{
+    int dev_type;
+    int ret;
+
+    if (!adev || !adev->sec_adev || !device_list)
+        return -EINVAL;
+
+    dev_type = sec_voice_get_device_type(device_list);
+    if (dev_type < 0) {
+        ALOGE("%s: Invalid device type 0x%x", __func__, get_device_types(device_list));
+        return -EINVAL;
+    }
+
+    if (adev->sec_adev->voice_device_info == dev_type) {
+        ALOGD("%s: skip device info mixer setting", __func__);
+        return 0;
+    }
+
+    ALOGD("%s: Setting device info mixer value %d", __func__, dev_type);
+    ret = sec_set_mixer_value_int(adev, "Voice Device Info", dev_type);
+    adev->sec_adev->voice_device_info = dev_type;
+    return ret;
+}
+
+void sec_voice_reset_device_info(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return;
+
+    adev->sec_adev->voice_device_info = -1;
+}
+
+int sec_voice_set_rx_mute(struct audio_device *adev, bool mute)
+{
+    int ret = 0;
+
+    if (!adev || !adev->sec_adev)
+        return -EINVAL;
+
+    adev->sec_adev->all_sound_mute = mute;
+    if (adev->mode == AUDIO_MODE_IN_CALL) {
+        ret = platform_set_device_mute(adev->platform, mute, "rx");
+        ALOGD("%s: set as %s (%d)", __func__, mute ? "mute" : "unmute", ret);
+    }
+    return ret;
+}
+
+int sec_platform_set_nb_quality(struct audio_device *adev, bool enable)
+{
+    if (!adev)
+        return -EINVAL;
+
+    ALOGV("%s: state = %d", __func__, enable);
+    sec_set_mixer_value_int(adev, "NB Mode", enable ? 1 : 0);
+    return 0;
+}
+
+bool sec_add_specific_backend_name(struct audio_device *adev, char *mixer_path,
+                                   size_t max_len, snd_device_t snd_device, int uc_type)
+{
+    struct sec_audio_device *sdev;
+    int tty_mode;
+
+    if (!adev || !adev->sec_adev || !mixer_path || max_len == 0)
+        return false;
+
+    if (uc_type != VOICE_CALL && uc_type != VOIP_CALL)
+        return false;
+
+    sdev = adev->sec_adev;
+    tty_mode = (sdev->cur_modem < 2) ? sdev->tty_mode_sim[sdev->cur_modem] : adev->voice.tty_mode;
+
+    if (tty_mode != TTY_MODE_VCO && tty_mode != TTY_MODE_HCO)
+        return false;
+
+    if (!audio_extn_usb_connected(NULL))
+        return false;
+
+    switch (snd_device) {
+    case SND_DEVICE_OUT_CALL_TTY_HANDSET:
+    case SND_DEVICE_OUT_CALL_TTY_USB_HEADSET:
+    case SND_DEVICE_OUT_CALL_TTY_FULL:
+    case SND_DEVICE_OUT_WIFI_CALL_TTY_HANDSET:
+    case SND_DEVICE_OUT_WIFI_CALL_TTY_USB_HEADSET:
+    case SND_DEVICE_OUT_WIFI_CALL_TTY_FULL:
+        strlcat(mixer_path, " ", max_len);
+        strlcat(mixer_path, (tty_mode == TTY_MODE_VCO) ? "usb-headphones" : "usb-hco", max_len);
+        return true;
+    default:
+        return false;
+    }
+}
+
+int sec_voice_set_parameters(struct audio_device *adev, struct str_parms *parms)
+{
+    struct sec_audio_device *sdev;
+    char value[64] = {0};
+    int val = 0;
+
+    if (!adev || !adev->sec_adev || !parms)
+        return 0;
+
+    sdev = adev->sec_adev;
+
+    if (str_parms_get_str(parms, "l_all_sound_mute_enable", value, sizeof(value)) >= 0) {
+        bool mute = (strcmp(value, "true") == 0);
+        ALOGI("%s: all_sound_mute = %d", __func__, mute);
+        sec_voice_set_rx_mute(adev, mute);
+    }
+
+    if (str_parms_get_str(parms, "l_screen_call", value, sizeof(value)) >= 0) {
+        bool mute = (strcmp(value, "on") == 0);
+        ALOGI("%s: mute voice rx for call screen = %d", __func__, mute);
+        sec_voice_set_rx_mute(adev, mute);
+    }
+
+    if (str_parms_get_str(parms, "l_call_nb_quality_enable", value, sizeof(value)) >= 0) {
+        bool enable = (strcmp(value, "true") == 0);
+        if (sdev->nb_quality != enable) {
+            sdev->nb_quality = enable;
+            if (voice_is_in_call(adev))
+                sec_platform_set_nb_quality(adev, enable);
+        }
+    }
+
+    if (str_parms_get_str(parms, "tty_mode", value, sizeof(value)) >= 0) {
+        char sim2_val[16] = {0};
+        int sim_idx = (str_parms_get_str(parms, "sim2", sim2_val, sizeof(sim2_val)) >= 0) ? 1 : 0;
+        int tty_mode = -1;
+
+        str_parms_del(parms, "tty_mode");
+        if (strcmp(value, "tty_off") == 0)
+            tty_mode = TTY_MODE_OFF;
+        else if (strcmp(value, "tty_vco") == 0)
+            tty_mode = TTY_MODE_VCO;
+        else if (strcmp(value, "tty_hco") == 0)
+            tty_mode = TTY_MODE_HCO;
+        else if (strcmp(value, "tty_full") == 0)
+            tty_mode = TTY_MODE_FULL;
+
+        if (tty_mode >= 0 && tty_mode != sdev->tty_mode_sim[sim_idx]) {
+            sdev->tty_mode_sim[sim_idx] = tty_mode;
+            adev->voice.tty_mode = tty_mode;
+            adev->acdb_settings = (adev->acdb_settings & TTY_MODE_CLEAR) | tty_mode;
+            ALOGI("%s: TTY mode[%d] = %s", __func__, sim_idx, value);
+            if (voice_is_call_state_active(adev)) {
+                voice_update_devices_for_all_voice_usecases(adev);
+            } else if (sdev->voip_wifi && adev->mode == AUDIO_MODE_IN_COMMUNICATION) {
+                select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+            }
+        }
+    }
+
+    if (str_parms_get_str(parms, "g_call_band", value, sizeof(value)) >= 0) {
+        int prev_band = sdev->call_band;
+        str_parms_del(parms, "g_call_band");
+
+        if (strcmp(value, "swb") == 0)
+            sdev->call_band = 2;
+        else if (strcmp(value, "wb") == 0)
+            sdev->call_band = 1;
+        else if (strcmp(value, "nb") == 0)
+            sdev->call_band = 0;
+
+        if (str_parms_get_str(parms, "g_call_ims_codec_type", value, sizeof(value)) >= 0 &&
+            strcmp(value, "evs") == 0) {
+            sdev->call_band = 2;
+        }
+
+        if (prev_band != sdev->call_band) {
+            ALOGI("%s: call_band changed %d -> %d", __func__, prev_band, sdev->call_band);
+            if (voice_is_in_call(adev) && sdev->cur_modem < 2)
+                select_devices(adev, sdev->modem_usecase[sdev->cur_modem]);
+            else if (sdev->voip_wifi)
+                select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+        }
+    }
+
+    if (str_parms_get_str(parms, "g_call_ringbacktone_state", value, sizeof(value)) >= 0) {
+        str_parms_del(parms, "g_call_ringbacktone_state");
+        if (strcmp(value, "on") == 0)
+            sdev->ringbacktone = true;
+        else if (strcmp(value, "off") == 0)
+            sdev->ringbacktone = false;
+
+        if (voice_is_in_call(adev))
+            voice_set_volume(adev, adev->voice.volume);
+    }
+
+    if (str_parms_get_int(parms, "g_call_state", &val) >= 0) {
+        bool ap_call_changed = false;
+        ALOGI("%s: g_call_state = 0x%x", __func__, val);
+
+        if (val & 0x0f) {
+            if (val & 0x02) {
+                if (!sdev->csvt_mode)
+                    sdev->real_call = true;
+            } else if (val & 0x01) {
+                sdev->real_call = false;
+            }
+        }
+
+        if (val & 0xf0) {
+            if (val & 0x20) {
+                sdev->voip_wifi = true;
+                if (sdev->csvt_mode) {
+                    sdev->csvt_mode = false;
+                    ap_call_changed = true;
+                }
+            } else if (val & 0x10) {
+                sdev->voip_wifi = false;
+            }
+        }
+
+        if (val & 0xf000) {
+            if (val & 0x2000) {
+                sdev->csvt_mode = true;
+                if (sdev->voip_wifi) {
+                    sdev->voip_wifi = false;
+                    ap_call_changed = true;
+                }
+            } else {
+                sdev->csvt_mode = false;
+            }
+        }
+
+        if (ap_call_changed && adev->mode == AUDIO_MODE_IN_COMMUNICATION &&
+            voice_extn_compress_voip_is_active(adev)) {
+            select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+        }
+
+        if (val & 0xf0000)
+            sdev->fmc_mode = ((val & 0x20000) != 0);
+
+        str_parms_del(parms, "g_call_state");
+    }
+
+    if (str_parms_get_int(parms, "g_call_sim_slot", &val) >= 0) {
+        unsigned int new_modem = sdev->cur_modem;
+        char vsid_prop[PROPERTY_VALUE_MAX] = {0};
+
+        ALOGI("%s: g_call_sim_slot = 0x%x", __func__, val);
+        str_parms_del(parms, "g_call_sim_slot");
+
+        if (val == 0x10) {
+            if (voice_is_in_call(adev))
+                new_modem = (sdev->cur_modem == 0) ? 1 : 0;
+        } else {
+            property_get("vendor.gsm.current.vsid", vsid_prop, "");
+            if (strchr(vsid_prop, ',') != NULL)
+                sscanf(vsid_prop, "%d,%d", &sdev->vsid_map[0], &sdev->vsid_map[1]);
+
+            if (val == 1)
+                new_modem = 0;
+            else if (val == 2)
+                new_modem = 1;
+
+            if (sdev->vsid_map[0] != 0 && sdev->vsid_map[1] == 0)
+                new_modem = (new_modem == 0) ? 1 : 0;
+        }
+
+        if (sdev->cur_modem != new_modem) {
+            if (!voice_is_in_call(adev)) {
+                sdev->cur_modem = new_modem;
+            } else if (val & 0x10) {
+                voice_stop_call(adev);
+                sdev->cur_modem = new_modem;
+                voice_start_call(adev);
+            } else {
+                ALOGW("%s: skip changing cur_modem to cp%u during call",
+                      __func__, new_modem + 1);
+            }
+        }
+    }
+
+    if (str_parms_get_str(parms, "g_call_extra_volume_enable", value, sizeof(value)) >= 0) {
+        bool enable = (strcmp(value, "true") == 0);
+        if (sdev->extra_volume != enable) {
+            sdev->extra_volume = enable;
+            if (sdev->voip_wifi)
+                select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+            if (voice_is_call_state_active(adev) && sdev->cur_modem < 2) {
+                select_devices(adev, sdev->modem_usecase[sdev->cur_modem]);
+                if (adev->primary_output &&
+                    compare_device_type(&adev->primary_output->device_list,
+                                        AUDIO_DEVICE_OUT_EARPIECE)) {
+                    voice_set_volume(adev, adev->voice.volume);
+                }
+            }
+        }
+    }
+
+    if (str_parms_get_str(parms, "l_call_voip_extra_volume_enable", value, sizeof(value)) >= 0) {
+        bool enable = (strcmp(value, "true") == 0);
+        if (sdev->voip_extra_volume != enable) {
+            sdev->voip_extra_volume = enable;
+            if (voice_extn_compress_voip_is_active(adev) &&
+                !sdev->voip_wifi && !sdev->fmc_mode && !sdev->csvt_mode) {
+                select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+            }
+        }
+    }
+
+    return 0;
+}
+
+void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
+                        struct str_parms *reply)
+{
+    struct sec_audio_device *sdev;
+    char value[64] = {0};
+
+    if (!adev || !adev->sec_adev || !query || !reply)
+        return;
+
+    sdev = adev->sec_adev;
+
+    if (str_parms_get_str(query, "l_dual_speaker_amp_left_power_enable",
+                          value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "l_dual_speaker_amp_left_power_enable",
+                          sdev->dual_spk_left_power_enabled ? "true" : "false");
+        str_parms_del(query, "l_dual_speaker_amp_left_power_enable");
+    }
+
+    if (str_parms_get_str(query, "HACSetting", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "HACSetting", adev->voice.hac ? "ON" : "OFF");
+    }
+
+    if (str_parms_get_str(query, "g_call_ringbacktone_state", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "g_call_ringbacktone_state",
+                          sdev->ringbacktone ? "on" : "off");
+    }
+
+    if (str_parms_get_str(query, "l_all_sound_mute_enable", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "l_all_sound_mute_enable",
+                          sdev->all_sound_mute ? "true" : "false");
+    }
+
+    if (str_parms_get_str(query, "l_call_nb_quality_enable", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "l_call_nb_quality_enable",
+                          sdev->nb_quality ? "true" : "false");
+    }
+
+    if (str_parms_get_str(query, "l_call_voip_extra_volume_enable", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "l_call_voip_extra_volume_enable",
+                          sdev->voip_extra_volume ? "true" : "false");
     }
 }

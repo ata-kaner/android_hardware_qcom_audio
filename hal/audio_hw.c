@@ -1262,7 +1262,9 @@ int enable_audio_route(struct audio_device *adev,
     ALOGW_IF(strlcpy(mixer_path, use_case_table[usecase->id], sizeof(mixer_path))
             >= sizeof(mixer_path), "%s: truncation on mixer path", __func__);
     // this also appends to mixer_path
-    platform_add_backend_name(mixer_path, snd_device, usecase);
+    if (!sec_add_specific_backend_name(adev, mixer_path, sizeof(mixer_path),
+                                       snd_device, usecase->type))
+        platform_add_backend_name(mixer_path, snd_device, usecase);
     ALOGD("%s: apply mixer and update path: %s", __func__, mixer_path);
     ret = audio_route_apply_and_update_path(adev->audio_route, mixer_path);
     sec_set_speaker_mute_control(adev, platform_get_snd_device_name(snd_device),
@@ -1322,7 +1324,9 @@ int disable_audio_route(struct audio_device *adev,
     ALOGW_IF(strlcpy(mixer_path, use_case_table[usecase->id], sizeof(mixer_path))
             >= sizeof(mixer_path), "%s: truncation on mixer path", __func__);
     // this also appends to mixer_path
-    platform_add_backend_name(mixer_path, snd_device, usecase);
+    if (!sec_add_specific_backend_name(adev, mixer_path, sizeof(mixer_path),
+                                       snd_device, usecase->type))
+        platform_add_backend_name(mixer_path, snd_device, usecase);
     sec_set_speaker_mute_control(adev, platform_get_snd_device_name(snd_device),
                                  usecase->type, true);
     ALOGD("%s: reset and update mixer path: %s", __func__, mixer_path);
@@ -9128,6 +9132,7 @@ static char* adev_get_parameters(const struct audio_hw_device *dev,
     audio_extn_a2dp_get_parameters(query, reply);
     platform_get_parameters(adev->platform, query, reply);
     audio_extn_ma_get_parameters(adev, query, reply);
+    sec_get_parameters(adev, query, reply);
     pthread_mutex_unlock(&adev->lock);
 
 exit:

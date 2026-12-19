@@ -33,6 +33,7 @@
 #include "platform.h"
 #include "platform_api.h"
 #include "audio_extn.h"
+#include "sec_audio.h"
 
 #ifdef DYNAMIC_LOG_ENABLED
 #include <log_xml_parser.h>
@@ -200,6 +201,7 @@ int voice_stop_usecase(struct audio_device *adev, audio_usecase_t usecase_id)
     disable_audio_route(adev, uc_info);
 
     /* 3. Disable the rx and tx devices */
+    sec_voice_reset_device_info(adev);
     disable_snd_device(adev, uc_info->out_snd_device);
     disable_snd_device(adev, uc_info->in_snd_device);
 
@@ -375,6 +377,14 @@ int voice_start_usecase(struct audio_device *adev, audio_usecase_t usecase_id)
         voice_set_sidetone(adev, uc_info->out_snd_device, true);
 
     voice_set_volume(adev, adev->voice.volume);
+    sec_voice_set_device_info(adev, &uc_info->device_list);
+#ifdef SEC_AUDIO_ENABLED
+    if (adev->sec_adev) {
+        sec_platform_set_nb_quality(adev, adev->sec_adev->nb_quality);
+        if (adev->sec_adev->all_sound_mute)
+            sec_voice_set_rx_mute(adev, true);
+    }
+#endif
 
     ret = platform_start_voice_call(adev->platform, session->vsid);
     if (ret < 0) {
@@ -758,6 +768,8 @@ int voice_set_parameters(struct audio_device *adev, struct str_parms *parms)
             goto done;
     }
 
+    sec_voice_set_parameters(adev, parms);
+
     err = str_parms_get_str(parms, AUDIO_PARAMETER_KEY_TTY_MODE, value, sizeof(value));
     if (err >= 0) {
         int tty_mode;
@@ -850,6 +862,7 @@ void voice_update_devices_for_all_voice_usecases(struct audio_device *adev)
             ALOGV("%s: updating device for usecase:%s", __func__,
                   use_case_table[usecase->id]);
             usecase->stream.out = adev->current_call_output;
+            sec_voice_set_device_info(adev, &usecase->device_list);
             select_devices(adev, usecase->id);
         }
     }
