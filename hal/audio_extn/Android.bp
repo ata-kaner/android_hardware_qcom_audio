@@ -3,7 +3,10 @@ cc_defaults {
 
     cflags: [
         "-Werror",
-    ],
+    ] + select(soong_config_variable("qtiaudio", "feature_sec_audio"), {
+        "true": ["-DSEC_AUDIO_ENABLED"],
+        default: [],
+    }),
 
     include_dirs: [
         "external/tinyalsa/include",
