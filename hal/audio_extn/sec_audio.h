@@ -99,6 +99,21 @@ void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
 bool sec_add_specific_backend_name(struct audio_device *adev, char *mixer_path,
                                    size_t max_len, snd_device_t snd_device, int uc_type);
 
+snd_device_t sec_platform_get_output_snd_device_for_call(struct audio_device *adev,
+                                                         struct listnode *devices);
+snd_device_t sec_platform_get_output_snd_device_for_voip(struct audio_device *adev,
+                                                         struct listnode *devices);
+snd_device_t sec_platform_get_input_snd_device_for_call(struct audio_device *adev,
+                                                        struct listnode *out_devices);
+snd_device_t sec_platform_get_input_snd_device_for_voip(struct audio_device *adev,
+                                                        struct listnode *out_devices);
+snd_device_t sec_platform_get_input_snd_device_by_source(struct audio_device *adev,
+                                                         struct stream_in *in,
+                                                         struct listnode *in_devices,
+                                                         audio_source_t source,
+                                                         int channel_count);
+void sec_handle_voip_mode(struct audio_device *adev);
+
 #else
 
 static inline int sec_adev_open(struct audio_device *adev __unused) { return 0; }
@@ -143,6 +158,34 @@ static inline bool sec_add_specific_backend_name(struct audio_device *adev __unu
                                                  size_t max_len __unused,
                                                  snd_device_t snd_device __unused,
                                                  int uc_type __unused) { return false; }
+static inline snd_device_t sec_platform_get_output_snd_device_for_call(
+        struct audio_device *adev __unused, struct listnode *devices __unused)
+{
+    return 0;
+}
+static inline snd_device_t sec_platform_get_output_snd_device_for_voip(
+        struct audio_device *adev __unused, struct listnode *devices __unused)
+{
+    return 0;
+}
+static inline snd_device_t sec_platform_get_input_snd_device_for_call(
+        struct audio_device *adev __unused, struct listnode *out_devices __unused)
+{
+    return 0;
+}
+static inline snd_device_t sec_platform_get_input_snd_device_for_voip(
+        struct audio_device *adev __unused, struct listnode *out_devices __unused)
+{
+    return 0;
+}
+static inline snd_device_t sec_platform_get_input_snd_device_by_source(
+        struct audio_device *adev __unused, struct stream_in *in __unused,
+        struct listnode *in_devices __unused, audio_source_t source __unused,
+        int channel_count __unused)
+{
+    return 0;
+}
+static inline void sec_handle_voip_mode(struct audio_device *adev __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

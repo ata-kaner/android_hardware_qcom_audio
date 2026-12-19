@@ -9234,6 +9234,7 @@ static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
                 select_devices(adev, usecase->id);
             }
         }
+        sec_handle_voip_mode(adev);
     }
     pthread_mutex_unlock(&adev->lock);
     return 0;

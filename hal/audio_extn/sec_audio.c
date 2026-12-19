@@ -754,3 +754,529 @@ void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
                           sdev->voip_extra_volume ? "true" : "false");
     }
 }
+
+static int sec_get_active_tty_mode(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return TTY_MODE_OFF;
+
+    if (adev->sec_adev->cur_modem < 2 &&
+        adev->sec_adev->tty_mode_sim[adev->sec_adev->cur_modem] != TTY_MODE_OFF)
+        return adev->sec_adev->tty_mode_sim[adev->sec_adev->cur_modem];
+
+    return adev->voice.tty_mode;
+}
+
+snd_device_t sec_platform_get_output_snd_device_for_call(struct audio_device *adev,
+                                                         struct listnode *devices)
+{
+    struct sec_audio_device *sdev;
+    snd_device_t snd_device = SND_DEVICE_NONE;
+    bool is_evs;
+    int tty_mode;
+
+    if (!adev || !adev->sec_adev || !devices)
+        return SND_DEVICE_NONE;
+
+    sdev = adev->sec_adev;
+    is_evs = (sdev->call_band == 2);
+    tty_mode = sec_get_active_tty_mode(adev);
+
+    if (compare_device_type(devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+        compare_device_type(devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+        compare_device_type(devices, AUDIO_DEVICE_OUT_LINE)) {
+        if (tty_mode != TTY_MODE_OFF) {
+            switch (tty_mode) {
+            case TTY_MODE_FULL:
+                snd_device = SND_DEVICE_OUT_CALL_TTY_FULL;
+                break;
+            case TTY_MODE_VCO:
+                snd_device = SND_DEVICE_OUT_CALL_TTY_HEADSET;
+                break;
+            case TTY_MODE_HCO:
+                snd_device = SND_DEVICE_OUT_CALL_TTY_HANDSET;
+                break;
+            default:
+                break;
+            }
+        }
+        if (snd_device == SND_DEVICE_NONE)
+            snd_device = is_evs ? SND_DEVICE_OUT_CALL_HEADSET_EVS : SND_DEVICE_OUT_CALL_HEADSET;
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+               compare_device_type(devices, AUDIO_DEVICE_OUT_USB_HEADSET)) {
+        if (tty_mode != TTY_MODE_OFF) {
+            switch (tty_mode) {
+            case TTY_MODE_FULL:
+                snd_device = SND_DEVICE_OUT_CALL_TTY_FULL;
+                break;
+            case TTY_MODE_VCO:
+                snd_device = SND_DEVICE_OUT_CALL_TTY_USB_HEADSET;
+                break;
+            case TTY_MODE_HCO:
+                snd_device = SND_DEVICE_OUT_CALL_TTY_HANDSET;
+                break;
+            default:
+                break;
+            }
+        }
+        if (snd_device == SND_DEVICE_NONE) {
+            if (audio_extn_usb_is_capture_supported())
+                snd_device = is_evs ? SND_DEVICE_OUT_CALL_USB_HEADSET_EVS
+                                    : SND_DEVICE_OUT_CALL_USB_HEADSET;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_CALL_USB_HEADPHONE_EVS
+                                    : SND_DEVICE_OUT_CALL_USB_HEADPHONE;
+        }
+    } else if (is_sco_out_device_type(devices)) {
+        if (adev->bt_wb_speech_enabled) {
+            if (!adev->bluetooth_nrec)
+                snd_device = is_evs ? SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_16K_EVS
+                                    : SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_16K;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_CALL_BT_HEADSET_16K_EVS
+                                    : SND_DEVICE_OUT_CALL_BT_HEADSET_16K;
+        } else {
+            if (!adev->bluetooth_nrec)
+                snd_device = is_evs ? SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_EVS
+                                    : SND_DEVICE_OUT_CALL_BT_HEADSET_NREC;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_CALL_BT_HEADSET_EVS
+                                    : SND_DEVICE_OUT_CALL_BT_HEADSET;
+        }
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+               compare_device_type(devices, AUDIO_DEVICE_OUT_SPEAKER_SAFE)) {
+        if (sdev->extra_volume)
+            snd_device = is_evs ? SND_DEVICE_OUT_CALL_SPEAKER_EX_EVS
+                                : SND_DEVICE_OUT_CALL_SPEAKER_EX;
+        else
+            snd_device = is_evs ? SND_DEVICE_OUT_CALL_SPEAKER_EVS
+                                : SND_DEVICE_OUT_CALL_SPEAKER;
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_EARPIECE)) {
+        if (adev->voice.hac)
+            snd_device = is_evs ? SND_DEVICE_OUT_CALL_HANDSET_HAC_EVS
+                                : SND_DEVICE_OUT_CALL_HANDSET_HAC;
+        else if (sdev->extra_volume)
+            snd_device = is_evs ? SND_DEVICE_OUT_CALL_HANDSET_EX_EVS
+                                : SND_DEVICE_OUT_CALL_HANDSET_EX;
+        else
+            snd_device = is_evs ? SND_DEVICE_OUT_CALL_HANDSET_EVS
+                                : SND_DEVICE_OUT_CALL_HANDSET;
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_HEARING_AID)) {
+        snd_device = SND_DEVICE_OUT_VOICE_HEARING_AID;
+    }
+
+    return snd_device;
+}
+
+snd_device_t sec_platform_get_output_snd_device_for_voip(struct audio_device *adev,
+                                                         struct listnode *devices)
+{
+    struct sec_audio_device *sdev;
+    snd_device_t snd_device = SND_DEVICE_NONE;
+    bool is_evs;
+    int tty_mode;
+
+    if (!adev || !adev->sec_adev || !devices)
+        return SND_DEVICE_NONE;
+
+    sdev = adev->sec_adev;
+    is_evs = (sdev->call_band == 2);
+    tty_mode = sec_get_active_tty_mode(adev);
+
+    if (sdev->voip_wifi) {
+        if (compare_device_type(devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+            compare_device_type(devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+            compare_device_type(devices, AUDIO_DEVICE_OUT_LINE)) {
+            if (tty_mode == TTY_MODE_FULL)
+                snd_device = SND_DEVICE_OUT_WIFI_CALL_TTY_FULL;
+            else if (tty_mode == TTY_MODE_VCO)
+                snd_device = SND_DEVICE_OUT_WIFI_CALL_TTY_HEADSET;
+            else if (tty_mode == TTY_MODE_HCO)
+                snd_device = SND_DEVICE_OUT_WIFI_CALL_TTY_HANDSET;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_HEADSET_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_HEADSET;
+        } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+                   compare_device_type(devices, AUDIO_DEVICE_OUT_USB_HEADSET)) {
+            if (tty_mode == TTY_MODE_FULL)
+                snd_device = SND_DEVICE_OUT_WIFI_CALL_TTY_FULL;
+            else if (tty_mode == TTY_MODE_VCO)
+                snd_device = SND_DEVICE_OUT_WIFI_CALL_TTY_USB_HEADSET;
+            else if (tty_mode == TTY_MODE_HCO)
+                snd_device = SND_DEVICE_OUT_WIFI_CALL_TTY_HANDSET;
+            else if (audio_extn_usb_is_capture_supported())
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_USB_HEADSET_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_USB_HEADSET;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_USB_HEADPHONE_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_USB_HEADPHONE;
+        } else if (is_sco_out_device_type(devices)) {
+            if (adev->bt_wb_speech_enabled) {
+                if (!adev->bluetooth_nrec)
+                    snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_16K_EVS
+                                        : SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_16K;
+                else
+                    snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_16K_EVS
+                                        : SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_16K;
+            } else {
+                if (!adev->bluetooth_nrec)
+                    snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_EVS
+                                        : SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC;
+                else
+                    snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_EVS
+                                        : SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET;
+            }
+        } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+                   compare_device_type(devices, AUDIO_DEVICE_OUT_SPEAKER_SAFE)) {
+            if (sdev->extra_volume)
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_SPEAKER_EX_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_SPEAKER_EX;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_SPEAKER_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_SPEAKER;
+        } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_EARPIECE)) {
+            if (adev->voice.hac)
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_HANDSET_HAC_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_HANDSET_HAC;
+            else if (sdev->extra_volume)
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_HANDSET_EX_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_HANDSET_EX;
+            else
+                snd_device = is_evs ? SND_DEVICE_OUT_WIFI_CALL_HANDSET_EVS
+                                    : SND_DEVICE_OUT_WIFI_CALL_HANDSET;
+        }
+        return snd_device;
+    }
+
+    if (compare_device_type(devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+        compare_device_type(devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+        compare_device_type(devices, AUDIO_DEVICE_OUT_LINE)) {
+        snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_HEADSET
+                                    : SND_DEVICE_OUT_VOIP_COMM_HEADSET;
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+               compare_device_type(devices, AUDIO_DEVICE_OUT_USB_HEADSET)) {
+        if (audio_extn_usb_is_capture_supported())
+            snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_USB_HEADSET
+                                        : SND_DEVICE_OUT_VOIP_COMM_USB_HEADSET;
+        else
+            snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_USB_HEADPHONE
+                                        : SND_DEVICE_OUT_VOIP_COMM_USB_HEADPHONE;
+    } else if (is_sco_out_device_type(devices)) {
+        if (adev->bt_wb_speech_enabled) {
+            if (!adev->bluetooth_nrec)
+                snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_NREC_16K
+                                            : SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_NREC_16K;
+            else
+                snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_16K
+                                            : SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_16K;
+        } else {
+            if (!adev->bluetooth_nrec)
+                snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_NREC
+                                            : SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_NREC;
+            else
+                snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET
+                                            : SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET;
+        }
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+               compare_device_type(devices, AUDIO_DEVICE_OUT_SPEAKER_SAFE)) {
+        if (sdev->fmc_mode)
+            snd_device = SND_DEVICE_OUT_VOIP_FMC_SPEAKER;
+        else if (sdev->voip_extra_volume)
+            snd_device = SND_DEVICE_OUT_VOIP_COMM_SPEAKER_EX;
+        else
+            snd_device = SND_DEVICE_OUT_VOIP_COMM_SPEAKER;
+    } else if (compare_device_type(devices, AUDIO_DEVICE_OUT_EARPIECE)) {
+        if (adev->voice.hac)
+            snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_HANDSET_HAC
+                                        : SND_DEVICE_OUT_VOIP_COMM_HANDSET_HAC;
+        else
+            snd_device = sdev->fmc_mode ? SND_DEVICE_OUT_VOIP_FMC_HANDSET
+                                        : SND_DEVICE_OUT_VOIP_COMM_HANDSET;
+    }
+
+    return snd_device;
+}
+
+snd_device_t sec_platform_get_input_snd_device_for_call(struct audio_device *adev,
+                                                        struct listnode *out_devices)
+{
+    struct sec_audio_device *sdev;
+    snd_device_t snd_device = SND_DEVICE_NONE;
+    bool is_evs;
+    int tty_mode;
+
+    if (!adev || !adev->sec_adev || !out_devices)
+        return SND_DEVICE_NONE;
+
+    sdev = adev->sec_adev;
+    is_evs = (sdev->call_band == 2);
+    tty_mode = sec_get_active_tty_mode(adev);
+
+    if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+        compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+        compare_device_type(out_devices, AUDIO_DEVICE_OUT_LINE)) {
+        if (tty_mode != TTY_MODE_OFF) {
+            switch (tty_mode) {
+            case TTY_MODE_FULL:
+                return SND_DEVICE_IN_CALL_TTY_FULL_MIC;
+            case TTY_MODE_VCO:
+                return SND_DEVICE_IN_CALL_TTY_VCO_MIC;
+            case TTY_MODE_HCO:
+                return SND_DEVICE_IN_CALL_TTY_HEADSET_MIC;
+            default:
+                break;
+            }
+        }
+        if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET))
+            snd_device = is_evs ? SND_DEVICE_IN_CALL_HEADSET_MIC_EVS
+                                : SND_DEVICE_IN_CALL_HEADSET_MIC;
+        else
+            snd_device = is_evs ? SND_DEVICE_IN_CALL_HEADPHONE_MIC_EVS
+                                : SND_DEVICE_IN_CALL_HEADPHONE_MIC;
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+               compare_device_type(out_devices, AUDIO_DEVICE_OUT_USB_HEADSET)) {
+        if (tty_mode != TTY_MODE_OFF) {
+            switch (tty_mode) {
+            case TTY_MODE_FULL:
+                return SND_DEVICE_IN_CALL_TTY_USB_FULL_MIC;
+            case TTY_MODE_VCO:
+                return SND_DEVICE_IN_CALL_TTY_USB_VCO_MIC;
+            case TTY_MODE_HCO:
+                return SND_DEVICE_IN_CALL_TTY_USB_HEADSET_MIC;
+            default:
+                break;
+            }
+        }
+        if (audio_extn_usb_is_capture_supported())
+            snd_device = is_evs ? SND_DEVICE_IN_CALL_USB_HEADSET_MIC_EVS
+                                : SND_DEVICE_IN_CALL_USB_HEADSET_MIC;
+        else
+            snd_device = is_evs ? SND_DEVICE_IN_CALL_USB_HEADPHONE_MIC_EVS
+                                : SND_DEVICE_IN_CALL_USB_HEADPHONE_MIC;
+    } else if (is_sco_out_device_type(out_devices)) {
+        if (adev->bt_wb_speech_enabled) {
+            if (!adev->bluetooth_nrec)
+                snd_device = is_evs ? SND_DEVICE_IN_CALL_BT_MIC_NREC_16K_EVS
+                                    : SND_DEVICE_IN_CALL_BT_MIC_NREC_16K;
+            else
+                snd_device = is_evs ? SND_DEVICE_IN_CALL_BT_MIC_16K_EVS
+                                    : SND_DEVICE_IN_CALL_BT_MIC_16K;
+        } else {
+            if (!adev->bluetooth_nrec)
+                snd_device = is_evs ? SND_DEVICE_IN_CALL_BT_MIC_NREC_EVS
+                                    : SND_DEVICE_IN_CALL_BT_MIC_NREC;
+            else
+                snd_device = is_evs ? SND_DEVICE_IN_CALL_BT_MIC_EVS
+                                    : SND_DEVICE_IN_CALL_BT_MIC;
+        }
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+               compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER_SAFE)) {
+        snd_device = is_evs ? SND_DEVICE_IN_CALL_SPEAKER_MIC_EVS
+                            : SND_DEVICE_IN_CALL_SPEAKER_MIC;
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_EARPIECE)) {
+        snd_device = is_evs ? SND_DEVICE_IN_CALL_HANDSET_MIC_EVS
+                            : SND_DEVICE_IN_CALL_HANDSET_MIC;
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_HEARING_AID)) {
+        snd_device = SND_DEVICE_IN_VOICE_HEARING_AID;
+    }
+
+    return snd_device;
+}
+
+snd_device_t sec_platform_get_input_snd_device_for_voip(struct audio_device *adev,
+                                                        struct listnode *out_devices)
+{
+    struct sec_audio_device *sdev;
+    snd_device_t snd_device = SND_DEVICE_NONE;
+    bool is_evs;
+    int tty_mode;
+
+    if (!adev || !adev->sec_adev || !out_devices)
+        return SND_DEVICE_NONE;
+
+    sdev = adev->sec_adev;
+    is_evs = (sdev->call_band == 2);
+    tty_mode = sec_get_active_tty_mode(adev);
+
+    if (sdev->voip_wifi) {
+        if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+            compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+            compare_device_type(out_devices, AUDIO_DEVICE_OUT_LINE)) {
+            if (tty_mode == TTY_MODE_FULL)
+                return SND_DEVICE_IN_WIFI_CALL_TTY_FULL_MIC;
+            else if (tty_mode == TTY_MODE_VCO)
+                return SND_DEVICE_IN_WIFI_CALL_TTY_VCO_MIC;
+            else if (tty_mode == TTY_MODE_HCO)
+                return SND_DEVICE_IN_WIFI_CALL_TTY_HEADSET_MIC;
+            if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET))
+                return is_evs ? SND_DEVICE_IN_WIFI_CALL_HEADSET_MIC_EVS
+                              : SND_DEVICE_IN_WIFI_CALL_HEADSET_MIC;
+            return is_evs ? SND_DEVICE_IN_WIFI_CALL_HEADPHONE_MIC_EVS
+                          : SND_DEVICE_IN_WIFI_CALL_HEADPHONE_MIC;
+        } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+                   compare_device_type(out_devices, AUDIO_DEVICE_OUT_USB_HEADSET)) {
+            if (tty_mode == TTY_MODE_FULL)
+                return SND_DEVICE_IN_WIFI_CALL_TTY_USB_FULL_MIC;
+            else if (tty_mode == TTY_MODE_VCO)
+                return SND_DEVICE_IN_WIFI_CALL_TTY_USB_VCO_MIC;
+            else if (tty_mode == TTY_MODE_HCO)
+                return SND_DEVICE_IN_WIFI_CALL_TTY_USB_HEADSET_MIC;
+            if (audio_extn_usb_is_capture_supported())
+                return is_evs ? SND_DEVICE_IN_WIFI_CALL_USB_HEADSET_MIC_EVS
+                              : SND_DEVICE_IN_WIFI_CALL_USB_HEADSET_MIC;
+            return is_evs ? SND_DEVICE_IN_WIFI_CALL_USB_HEADPHONE_MIC_EVS
+                          : SND_DEVICE_IN_WIFI_CALL_USB_HEADPHONE_MIC;
+        } else if (is_sco_out_device_type(out_devices)) {
+            if (adev->bt_wb_speech_enabled) {
+                if (!adev->bluetooth_nrec)
+                    return is_evs ? SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_16K_EVS
+                                  : SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_16K;
+                return is_evs ? SND_DEVICE_IN_WIFI_CALL_BT_MIC_16K_EVS
+                              : SND_DEVICE_IN_WIFI_CALL_BT_MIC_16K;
+            }
+            if (!adev->bluetooth_nrec)
+                return is_evs ? SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_EVS
+                              : SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC;
+            return is_evs ? SND_DEVICE_IN_WIFI_CALL_BT_MIC_EVS
+                          : SND_DEVICE_IN_WIFI_CALL_BT_MIC;
+        } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+                   compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER_SAFE)) {
+            return is_evs ? SND_DEVICE_IN_WIFI_CALL_SPEAKER_MIC_EVS
+                          : SND_DEVICE_IN_WIFI_CALL_SPEAKER_MIC;
+        } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_EARPIECE)) {
+            return is_evs ? SND_DEVICE_IN_WIFI_CALL_HANDSET_MIC_EVS
+                          : SND_DEVICE_IN_WIFI_CALL_HANDSET_MIC;
+        }
+        return SND_DEVICE_NONE;
+    }
+
+    if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET)) {
+        snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_HEADSET_MIC
+                                    : SND_DEVICE_IN_VOIP_COMM_HEADSET_MIC;
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+               compare_device_type(out_devices, AUDIO_DEVICE_OUT_LINE)) {
+        snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_HEADPHONE_MIC
+                                    : SND_DEVICE_IN_VOIP_COMM_HEADPHONE_MIC;
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+               compare_device_type(out_devices, AUDIO_DEVICE_OUT_USB_HEADSET)) {
+        if (audio_extn_usb_is_capture_supported())
+            snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_USB_HEADSET_MIC
+                                        : SND_DEVICE_IN_VOIP_COMM_USB_HEADSET_MIC;
+        else
+            snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_USB_HEADPHONE_MIC
+                                        : SND_DEVICE_IN_VOIP_COMM_USB_HEADPHONE_MIC;
+    } else if (is_sco_out_device_type(out_devices)) {
+        if (adev->bt_wb_speech_enabled) {
+            if (!adev->bluetooth_nrec)
+                snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_BT_MIC_NREC_16K
+                                            : SND_DEVICE_IN_VOIP_COMM_BT_MIC_NREC_16K;
+            else
+                snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_BT_MIC_16K
+                                            : SND_DEVICE_IN_VOIP_COMM_BT_MIC_16K;
+        } else {
+            if (!adev->bluetooth_nrec)
+                snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_BT_MIC_NREC
+                                            : SND_DEVICE_IN_VOIP_COMM_BT_MIC_NREC;
+            else
+                snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_BT_MIC
+                                            : SND_DEVICE_IN_VOIP_COMM_BT_MIC;
+        }
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+               compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER_SAFE)) {
+        snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_SPEAKER_MIC
+                                    : SND_DEVICE_IN_VOIP_COMM_SPEAKER_MIC;
+    } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_EARPIECE)) {
+        snd_device = sdev->fmc_mode ? SND_DEVICE_IN_VOIP_FMC_HANDSET_MIC
+                                    : SND_DEVICE_IN_VOIP_COMM_HANDSET_MIC;
+    }
+
+    return snd_device;
+}
+
+snd_device_t sec_platform_get_input_snd_device_by_source(struct audio_device *adev,
+                                                         struct stream_in *in __unused,
+                                                         struct listnode *in_devices,
+                                                         audio_source_t source,
+                                                         int channel_count)
+{
+    if (!adev || !in_devices || list_empty(in_devices))
+        return SND_DEVICE_NONE;
+
+    if (source == AUDIO_SOURCE_VOICE_RECOGNITION) {
+        if (is_sco_in_device_type(in_devices)) {
+            if (adev->bt_wb_speech_enabled)
+                return adev->bluetooth_nrec ? SND_DEVICE_IN_VR_BT_MIC_16K
+                                            : SND_DEVICE_IN_VR_BT_MIC_NREC_16K;
+            return adev->bluetooth_nrec ? SND_DEVICE_IN_VR_BT_MIC
+                                        : SND_DEVICE_IN_VR_BT_MIC_NREC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_USB_HEADSET) ||
+                   compare_device_type(in_devices, AUDIO_DEVICE_IN_USB_DEVICE)) {
+            return SND_DEVICE_IN_VR_USB_HEADSET_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_WIRED_HEADSET)) {
+            return SND_DEVICE_IN_VR_HEADSET_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_BACK_MIC)) {
+            return SND_DEVICE_IN_VR_SUB_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_BUILTIN_MIC)) {
+            return SND_DEVICE_IN_VR_MAIN_MIC;
+        }
+        return SND_DEVICE_NONE;
+    }
+
+    if (source == AUDIO_SOURCE_CAMCORDER) {
+        if (compare_device_type(in_devices, AUDIO_DEVICE_IN_USB_HEADSET) ||
+            compare_device_type(in_devices, AUDIO_DEVICE_IN_USB_DEVICE)) {
+            return SND_DEVICE_IN_REC_USB_HEADSET_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_WIRED_HEADSET)) {
+            return SND_DEVICE_IN_REC_HEADSET_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_BUILTIN_MIC) ||
+                   compare_device_type(in_devices, AUDIO_DEVICE_IN_BACK_MIC)) {
+            if (channel_count >= 2)
+                return SND_DEVICE_IN_CAMCORDER_STEREO_MIC;
+            if (compare_device_type(in_devices, AUDIO_DEVICE_IN_BACK_MIC))
+                return SND_DEVICE_IN_CAMCORDER_SUB_MIC;
+            return SND_DEVICE_IN_CAMCORDER_MIC;
+        }
+        return SND_DEVICE_NONE;
+    }
+
+    if (source == AUDIO_SOURCE_DEFAULT || source == AUDIO_SOURCE_MIC ||
+        source == AUDIO_SOURCE_UNPROCESSED) {
+        if (is_sco_in_device_type(in_devices)) {
+            if (adev->bt_wb_speech_enabled)
+                return adev->bluetooth_nrec ? SND_DEVICE_IN_REC_BT_MIC_16K
+                                            : SND_DEVICE_IN_REC_BT_MIC_NREC_16K;
+            return adev->bluetooth_nrec ? SND_DEVICE_IN_REC_BT_MIC
+                                        : SND_DEVICE_IN_REC_BT_MIC_NREC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_USB_HEADSET) ||
+                   compare_device_type(in_devices, AUDIO_DEVICE_IN_USB_DEVICE)) {
+            return SND_DEVICE_IN_REC_USB_HEADSET_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_WIRED_HEADSET)) {
+            return SND_DEVICE_IN_REC_HEADSET_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_BACK_MIC)) {
+            return (channel_count >= 2) ? SND_DEVICE_IN_REC_STEREO_MIC
+                                        : SND_DEVICE_IN_REC_SUB_MIC;
+        } else if (compare_device_type(in_devices, AUDIO_DEVICE_IN_BUILTIN_MIC)) {
+            return (channel_count >= 2) ? SND_DEVICE_IN_REC_STEREO_MIC
+                                        : SND_DEVICE_IN_REC_MAIN_MIC;
+        }
+    }
+
+    return SND_DEVICE_NONE;
+}
+
+void sec_handle_voip_mode(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return;
+
+    if (adev->mode == AUDIO_MODE_IN_COMMUNICATION) {
+        if (get_usecase_from_list(adev, USECASE_AUDIO_PLAYBACK_FM) != NULL) {
+            struct str_parms *parms = str_parms_create_str("handle_fm=0");
+            if (parms) {
+                ALOGI("%s: FM force stop for voip", __func__);
+                audio_extn_fm_set_parameters(adev, parms);
+                str_parms_destroy(parms);
+            }
+        }
+    }
+}

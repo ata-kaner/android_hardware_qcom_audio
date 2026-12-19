@@ -44,6 +44,7 @@
 #include "audio_extn.h"
 #include "acdb.h"
 #include "voice_extn.h"
+#include "sec_audio.h"
 #include "edid.h"
 #include "sound/compress_params.h"
 #include "sound/msmcal-hwdep.h"
@@ -7378,6 +7379,19 @@ snd_device_t platform_get_output_snd_device(void *platform, struct stream_out *o
         voice_extn_compress_voip_is_active(adev) ||
         adev->enable_voicerx ||
         audio_extn_hfp_is_active(adev)) {
+#ifdef SEC_AUDIO_ENABLED
+        if (mode == AUDIO_MODE_IN_CALL || voice_check_voicecall_usecases_active(adev)) {
+            snd_device = sec_platform_get_output_snd_device_for_call(adev, &devices);
+            if (snd_device != SND_DEVICE_NONE)
+                goto exit;
+        } else if (mode == AUDIO_MODE_IN_COMMUNICATION ||
+                   voice_extn_compress_voip_is_active(adev) ||
+                   adev->enable_voicerx || uc_type == VOIP_CALL) {
+            snd_device = sec_platform_get_output_snd_device_for_voip(adev, &devices);
+            if (snd_device != SND_DEVICE_NONE)
+                goto exit;
+        }
+#endif
         if (compare_device_type(&devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
             compare_device_type(&devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
             compare_device_type(&devices, AUDIO_DEVICE_OUT_LINE)) {
@@ -7587,12 +7601,21 @@ snd_device_t platform_get_output_snd_device(void *platform, struct stream_out *o
                     snd_device = SND_DEVICE_OUT_SPEAKER;
           }
     } else if (is_sco_out_device_type(&devices)) {
+#ifdef SEC_AUDIO_ENABLED
+        if (adev->bt_wb_speech_enabled)
+            snd_device = adev->bluetooth_nrec ? SND_DEVICE_OUT_BT_HEADSET_16K
+                                              : SND_DEVICE_OUT_BT_HEADSET_NREC_16K;
+        else
+            snd_device = adev->bluetooth_nrec ? SND_DEVICE_OUT_BT_HEADSET
+                                              : SND_DEVICE_OUT_BT_HEADSET_NREC;
+#else
         if (adev->swb_speech_mode != SPEECH_MODE_INVALID)
                 snd_device = SND_DEVICE_OUT_BT_SCO_SWB;
         else if (adev->bt_wb_speech_enabled)
             snd_device = SND_DEVICE_OUT_BT_SCO_WB;
         else
             snd_device = SND_DEVICE_OUT_BT_SCO;
+#endif
     } else if (is_a2dp_out_device_type(&devices)) {
         snd_device = SND_DEVICE_OUT_BT_A2DP;
     } else if (compare_device_type(&devices, AUDIO_DEVICE_OUT_AUX_DIGITAL)) {
@@ -7922,6 +7945,19 @@ snd_device_t platform_get_input_snd_device(void *platform,
         voice_check_voicecall_usecases_active(adev) ||
         voice_extn_compress_voip_is_active(adev) ||
         audio_extn_hfp_is_active(adev))) {
+#ifdef SEC_AUDIO_ENABLED
+        if (mode == AUDIO_MODE_IN_CALL || voice_check_voicecall_usecases_active(adev)) {
+            snd_device = sec_platform_get_input_snd_device_for_call(adev, out_devices);
+            if (snd_device != SND_DEVICE_NONE)
+                goto exit;
+        } else if (mode == AUDIO_MODE_IN_COMMUNICATION ||
+                   voice_extn_compress_voip_is_active(adev) ||
+                   uc_type == VOIP_CALL) {
+            snd_device = sec_platform_get_input_snd_device_for_voip(adev, out_devices);
+            if (snd_device != SND_DEVICE_NONE)
+                goto exit;
+        }
+#endif
         if ((adev->voice.tty_mode != TTY_MODE_OFF) &&
             !voice_extn_compress_voip_is_active(adev)) {
             if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
@@ -8086,6 +8122,11 @@ snd_device_t platform_get_input_snd_device(void *platform,
         } else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_HEARING_AID)) {
             snd_device = SND_DEVICE_IN_VOICE_HEARING_AID;
         }
+#ifdef SEC_AUDIO_ENABLED
+    } else if ((snd_device = sec_platform_get_input_snd_device_by_source(
+                    adev, in, &in_devices, source, channel_count)) != SND_DEVICE_NONE) {
+        goto exit;
+#endif
     } else if (my_data->use_generic_handset == true &&  //     system prop is enabled
                (my_data->source_mic_type & SOURCE_QUAD_MIC) &&  // AND 4mic is available
                (compare_device_type(&in_devices, AUDIO_DEVICE_IN_BUILTIN_MIC) ||    // AND device is buit-in mic or back mic
