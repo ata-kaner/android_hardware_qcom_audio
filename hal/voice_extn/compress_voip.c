@@ -47,11 +47,17 @@
 #define COMPRESS_VOIP_IO_BUF_SIZE_SWB 1280
 #define COMPRESS_VOIP_IO_BUF_SIZE_FB 1920
 
+#ifdef SEC_AUDIO_ENABLED
+#define COMPRESS_VOIP_PERIOD_COUNT 2
+#else
+#define COMPRESS_VOIP_PERIOD_COUNT 10
+#endif
+
 struct pcm_config pcm_config_voip_nb = {
     .channels = 1,
     .rate = 8000, /* changed when the stream is opened */
     .period_size = COMPRESS_VOIP_IO_BUF_SIZE_NB/2,
-    .period_count = 10,
+    .period_count = COMPRESS_VOIP_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
     .stop_threshold = INT_MAX,
 };
@@ -60,7 +66,7 @@ struct pcm_config pcm_config_voip_wb = {
     .channels = 1,
     .rate = 16000, /* changed when the stream is opened */
     .period_size = COMPRESS_VOIP_IO_BUF_SIZE_WB/2,
-    .period_count = 10,
+    .period_count = COMPRESS_VOIP_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
     .stop_threshold = INT_MAX,
 };
@@ -69,7 +75,7 @@ struct pcm_config pcm_config_voip_swb = {
     .channels = 1,
     .rate = 32000, /* changed when the stream is opened */
     .period_size = COMPRESS_VOIP_IO_BUF_SIZE_SWB/2,
-    .period_count = 10,
+    .period_count = COMPRESS_VOIP_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
     .stop_threshold = INT_MAX,
 };
@@ -78,7 +84,7 @@ struct pcm_config pcm_config_voip_fb = {
     .channels = 1,
     .rate = 48000, /* changed when the stream is opened */
     .period_size = COMPRESS_VOIP_IO_BUF_SIZE_FB/2,
-    .period_count = 10,
+    .period_count = COMPRESS_VOIP_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
     .stop_threshold = INT_MAX,
 };
