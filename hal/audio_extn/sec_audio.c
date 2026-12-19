@@ -1280,3 +1280,222 @@ void sec_handle_voip_mode(struct audio_device *adev)
         }
     }
 }
+
+static bool sec_is_btsco_out_snd_device(snd_device_t snd_device)
+{
+    switch (snd_device) {
+    case SND_DEVICE_OUT_BT_HEADSET:
+    case SND_DEVICE_OUT_BT_HEADSET_NREC:
+    case SND_DEVICE_OUT_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_EVS:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_NREC:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_EVS:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_16K_EVS:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_16K_EVS:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_EVS:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_EVS:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_16K_EVS:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_16K_EVS:
+    case SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET:
+    case SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_NREC:
+    case SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET:
+    case SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_NREC:
+    case SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_NREC_16K:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool sec_is_btsco_in_snd_device(snd_device_t snd_device)
+{
+    switch (snd_device) {
+    case SND_DEVICE_IN_REC_BT_MIC:
+    case SND_DEVICE_IN_REC_BT_MIC_NREC:
+    case SND_DEVICE_IN_REC_BT_MIC_16K:
+    case SND_DEVICE_IN_REC_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_VR_BT_MIC:
+    case SND_DEVICE_IN_VR_BT_MIC_NREC:
+    case SND_DEVICE_IN_VR_BT_MIC_16K:
+    case SND_DEVICE_IN_VR_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_CALL_BT_MIC:
+    case SND_DEVICE_IN_CALL_BT_MIC_EVS:
+    case SND_DEVICE_IN_CALL_BT_MIC_NREC:
+    case SND_DEVICE_IN_CALL_BT_MIC_NREC_EVS:
+    case SND_DEVICE_IN_CALL_BT_MIC_16K:
+    case SND_DEVICE_IN_CALL_BT_MIC_16K_EVS:
+    case SND_DEVICE_IN_CALL_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_CALL_BT_MIC_NREC_16K_EVS:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_EVS:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_EVS:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_16K:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_16K_EVS:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_16K_EVS:
+    case SND_DEVICE_IN_VOIP_COMM_BT_MIC:
+    case SND_DEVICE_IN_VOIP_COMM_BT_MIC_NREC:
+    case SND_DEVICE_IN_VOIP_COMM_BT_MIC_16K:
+    case SND_DEVICE_IN_VOIP_COMM_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_VOIP_FMC_BT_MIC:
+    case SND_DEVICE_IN_VOIP_FMC_BT_MIC_NREC:
+    case SND_DEVICE_IN_VOIP_FMC_BT_MIC_16K:
+    case SND_DEVICE_IN_VOIP_FMC_BT_MIC_NREC_16K:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool sec_is_btsco_device(snd_device_t out_snd_device, snd_device_t in_snd_device)
+{
+    return sec_is_btsco_out_snd_device(out_snd_device) ||
+           sec_is_btsco_in_snd_device(in_snd_device);
+}
+
+bool sec_get_btsco_sample_rate(snd_device_t snd_device, const char **rate_str, bool *is_rx_dev)
+{
+    if (!rate_str || !is_rx_dev)
+        return false;
+
+    if (sec_is_btsco_out_snd_device(snd_device)) {
+        *is_rx_dev = true;
+    } else if (sec_is_btsco_in_snd_device(snd_device)) {
+        *is_rx_dev = false;
+    } else {
+        return false;
+    }
+
+    switch (snd_device) {
+    case SND_DEVICE_OUT_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_16K_EVS:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_CALL_BT_HEADSET_NREC_16K_EVS:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_16K_EVS:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_WIFI_CALL_BT_HEADSET_NREC_16K_EVS:
+    case SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_VOIP_COMM_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_16K:
+    case SND_DEVICE_OUT_VOIP_FMC_BT_HEADSET_NREC_16K:
+    case SND_DEVICE_IN_REC_BT_MIC_16K:
+    case SND_DEVICE_IN_REC_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_VR_BT_MIC_16K:
+    case SND_DEVICE_IN_VR_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_CALL_BT_MIC_16K:
+    case SND_DEVICE_IN_CALL_BT_MIC_16K_EVS:
+    case SND_DEVICE_IN_CALL_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_CALL_BT_MIC_NREC_16K_EVS:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_16K:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_16K_EVS:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_WIFI_CALL_BT_MIC_NREC_16K_EVS:
+    case SND_DEVICE_IN_VOIP_COMM_BT_MIC_16K:
+    case SND_DEVICE_IN_VOIP_COMM_BT_MIC_NREC_16K:
+    case SND_DEVICE_IN_VOIP_FMC_BT_MIC_16K:
+    case SND_DEVICE_IN_VOIP_FMC_BT_MIC_NREC_16K:
+        *rate_str = "KHZ_16";
+        break;
+    default:
+        *rate_str = "KHZ_8";
+        break;
+    }
+
+    return true;
+}
+
+void set_check_a2dp_restore_for_connect(struct audio_device *adev)
+{
+    struct listnode *node;
+    struct audio_usecase *uc;
+
+    if (!adev)
+        return;
+
+    list_for_each(node, &adev->usecase_list) {
+        uc = node_to_item(node, struct audio_usecase, list);
+        if (uc->type == PCM_PLAYBACK && uc->stream.out &&
+            !uc->stream.out->standby && is_a2dp_out_device_type(&uc->device_list)) {
+            audio_extn_a2dp_set_handoff_mode(true);
+            ALOGD("%s: a2dp device needs reroute on reconnect", __func__);
+            select_devices(adev, uc->id);
+            audio_extn_a2dp_set_handoff_mode(false);
+            return;
+        }
+    }
+}
+
+int sec_set_parameters(struct audio_device *adev, struct str_parms *parms)
+{
+    struct sec_audio_device *sdev;
+    char value[64] = {0};
+    int val = 0;
+
+    if (!adev || !adev->sec_adev || !parms)
+        return 0;
+
+    sdev = adev->sec_adev;
+
+    if (str_parms_get_int(parms, "g_sco_samplerate", &val) >= 0) {
+        bool wb = (val == 16000);
+        str_parms_del(parms, "g_sco_samplerate");
+        if (adev->bt_wb_speech_enabled != wb) {
+            ALOGI("%s: BT SCO samplerate changed -> %s", __func__, wb ? "16k" : "8k");
+            adev->bt_wb_speech_enabled = wb;
+            if (adev->primary_output &&
+                is_sco_out_device_type(&adev->primary_output->device_list)) {
+                if (voice_is_in_call(adev) && sdev->cur_modem < 2) {
+                    select_devices(adev, sdev->modem_usecase[sdev->cur_modem]);
+                } else if (list_length(&adev->primary_output->device_list) == 1 &&
+                           adev->mode == AUDIO_MODE_RINGTONE &&
+                           !adev->primary_output->standby) {
+                    struct stream_out *out = adev->primary_output;
+                    pthread_mutex_unlock(&adev->lock);
+                    out->stream.common.standby(&out->stream.common);
+                    pthread_mutex_lock(&adev->lock);
+                }
+            }
+        }
+    }
+
+    if (str_parms_get_str(parms, AUDIO_PARAMETER_DEVICE_CONNECT, value, sizeof(value)) >= 0) {
+        audio_devices_t dev = (audio_devices_t)atoi(value);
+        if (audio_is_a2dp_out_device(dev)) {
+            int fmt = 0;
+            if (str_parms_get_int(parms, "format", &fmt) >= 0 && (fmt & 0x200000)) {
+                if (!sdev->bt_offload) {
+                    ALOGD("%s: bt_offload state changed false -> true", __func__);
+                    sdev->bt_offload = true;
+                }
+            }
+            set_check_a2dp_restore_for_connect(adev);
+        }
+    }
+
+    if (str_parms_get_str(parms, AUDIO_PARAMETER_DEVICE_DISCONNECT, value, sizeof(value)) >= 0) {
+        audio_devices_t dev = (audio_devices_t)atoi(value);
+        if (audio_is_a2dp_out_device(dev)) {
+            if (sdev->bt_offload) {
+                ALOGD("%s: bt_offload state changed true -> false", __func__);
+                sdev->bt_offload = false;
+            }
+        }
+    }
+
+    return 0;
+}

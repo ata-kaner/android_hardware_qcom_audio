@@ -2516,6 +2516,9 @@ bool is_btsco_device(snd_device_t out_snd_device, snd_device_t in_snd_device)
         in_snd_device == SND_DEVICE_IN_BT_SCO_MIC_SWB_NREC)
         ret = true;
 
+   if (!ret && sec_is_btsco_device(out_snd_device, in_snd_device))
+        ret = true;
+
    return ret;
 }
 
@@ -2579,7 +2582,9 @@ static int configure_btsco_sample_rate(snd_device_t snd_device)
             is_rx_dev = false;
             break;
         default:
-            return 0;
+            if (!sec_get_btsco_sample_rate(snd_device, (const char **)&rate_str, &is_rx_dev))
+                return 0;
+            break;
         }
 
         ctl = (ctl_sr == NULL) ? (is_rx_dev ? ctl_sr_rx : ctl_sr_tx) : ctl_sr;
@@ -9072,6 +9077,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
     amplifier_set_parameters(parms);
     audio_extn_set_parameters(adev, parms);
+    sec_set_parameters(adev, parms);
 done:
     str_parms_destroy(parms);
     pthread_mutex_unlock(&adev->lock);

@@ -54,6 +54,7 @@ struct sec_audio_device {
     bool nb_quality;
     bool ringbacktone;
     int voice_device_info;
+    bool bt_offload;
 };
 
 struct sec_stream_out {
@@ -113,6 +114,11 @@ snd_device_t sec_platform_get_input_snd_device_by_source(struct audio_device *ad
                                                          audio_source_t source,
                                                          int channel_count);
 void sec_handle_voip_mode(struct audio_device *adev);
+
+bool sec_is_btsco_device(snd_device_t out_snd_device, snd_device_t in_snd_device);
+bool sec_get_btsco_sample_rate(snd_device_t snd_device, const char **rate_str, bool *is_rx_dev);
+void set_check_a2dp_restore_for_connect(struct audio_device *adev);
+int sec_set_parameters(struct audio_device *adev, struct str_parms *parms);
 
 #else
 
@@ -186,6 +192,14 @@ static inline snd_device_t sec_platform_get_input_snd_device_by_source(
     return 0;
 }
 static inline void sec_handle_voip_mode(struct audio_device *adev __unused) {}
+static inline bool sec_is_btsco_device(snd_device_t out_snd_device __unused,
+                                       snd_device_t in_snd_device __unused) { return false; }
+static inline bool sec_get_btsco_sample_rate(snd_device_t snd_device __unused,
+                                             const char **rate_str __unused,
+                                             bool *is_rx_dev __unused) { return false; }
+static inline void set_check_a2dp_restore_for_connect(struct audio_device *adev __unused) {}
+static inline int sec_set_parameters(struct audio_device *adev __unused,
+                                     struct str_parms *parms __unused) { return 0; }
 
 #endif /* SEC_AUDIO_ENABLED */
 
