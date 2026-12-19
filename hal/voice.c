@@ -207,6 +207,7 @@ int voice_stop_usecase(struct audio_device *adev, audio_usecase_t usecase_id)
 
     list_remove(&uc_info->list);
     free(uc_info);
+    sec_voice_set_dha_data(adev, NULL, 0);
 
     ALOGD("%s: exit: status(%d)", __func__, ret);
     return ret;
@@ -378,6 +379,8 @@ int voice_start_usecase(struct audio_device *adev, audio_usecase_t usecase_id)
 
     voice_set_volume(adev, adev->voice.volume);
     sec_voice_set_device_info(adev, &uc_info->device_list);
+    sec_set_dsp_aec_effect(adev, NULL);
+    sec_voice_set_dha_data(adev, NULL, 1);
 #ifdef SEC_AUDIO_ENABLED
     if (adev->sec_adev) {
         sec_platform_set_nb_quality(adev, adev->sec_adev->nb_quality);

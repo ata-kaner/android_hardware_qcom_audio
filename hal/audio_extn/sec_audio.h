@@ -79,6 +79,12 @@ struct sec_audio_device {
     bool record_tx_inversion;
     int beamforming_mode;
     bool multidevice_rec;
+
+    /* DHA / VoIP effect state */
+    bool dha_call_param_enabled;
+    int dha_data[14];
+    int mic_input_control_mode;
+    int nc_booster_mode;
 };
 
 struct sec_stream_out {
@@ -170,6 +176,11 @@ bool sec_is_in_call_rec_source(audio_source_t source);
 bool sec_is_in_call_rec_stream(const struct stream_in *in);
 bool sec_is_fast_capture(const struct stream_in *in);
 int sec_route_input_stream(struct stream_in *in, audio_source_t new_source);
+
+void sec_voice_set_dha_data(struct audio_device *adev, const char *param_str, int action);
+int sec_platform_set_speaker_sensor(struct audio_device *adev, int state);
+void sec_set_dsp_aec_effect(struct audio_device *adev, struct stream_in *in);
+int sec_set_voip_effect_videocall(struct audio_device *adev);
 
 #else
 
@@ -278,6 +289,17 @@ static inline bool sec_is_in_call_rec_stream(const struct stream_in *in __unused
 static inline bool sec_is_fast_capture(const struct stream_in *in __unused) { return false; }
 static inline int sec_route_input_stream(struct stream_in *in __unused,
                                          audio_source_t new_source __unused) { return 0; }
+static inline void sec_voice_set_dha_data(struct audio_device *adev __unused,
+                                          const char *param_str __unused,
+                                          int action __unused) {}
+static inline int sec_platform_set_speaker_sensor(struct audio_device *adev __unused,
+                                                  int state __unused) { return 0; }
+static inline void sec_set_dsp_aec_effect(struct audio_device *adev __unused,
+                                          struct stream_in *in __unused) {}
+static inline int sec_set_voip_effect_videocall(struct audio_device *adev __unused)
+{
+    return 0;
+}
 
 #endif /* SEC_AUDIO_ENABLED */
 

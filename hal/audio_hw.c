@@ -3044,6 +3044,7 @@ int select_devices(struct audio_device *adev, audio_usecase_t uc_id)
     }
     enable_audio_route(adev, usecase);
     sec_set_speaker_amp_control(adev);
+    sec_set_voip_effect_videocall(adev);
 
     if (uc_id == USECASE_AUDIO_PLAYBACK_VOIP) {
         struct stream_in *voip_in = get_voice_communication_input(adev);

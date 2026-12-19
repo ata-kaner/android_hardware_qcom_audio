@@ -118,6 +118,7 @@ int sec_adev_open(struct audio_device *adev)
     sdev->need_update_upscaler = false;
     sdev->offload_vsp_param = SEC_OFFLOAD_VSP_DEFAULT;
     sdev->beamforming_mode = -1;
+    sdev->mic_input_control_mode = -1;
 
     if (access(SEC_OFFLOAD_EFFECT_LIB_PATH, R_OK) == 0) {
         sdev->offload_effect_lib = dlopen(SEC_OFFLOAD_EFFECT_LIB_PATH, RTLD_NOW);
@@ -853,6 +854,17 @@ int sec_voice_set_parameters(struct audio_device *adev, struct str_parms *parms)
             voice_set_volume(adev, adev->voice.volume);
     }
 
+    if (str_parms_get_str(parms, "g_effect_dv_adapt_sound", value, sizeof(value)) >= 0) {
+        str_parms_del(parms, "g_effect_dv_adapt_sound");
+        ALOGI("%s: DHA = %s", __func__, value);
+        sec_voice_set_dha_data(adev, value, 2);
+    }
+
+    if (str_parms_get_str(parms, "l_effect_dv_adapt_sound_call_param",
+                          value, sizeof(value)) >= 0) {
+        sdev->dha_call_param_enabled = (strcmp(value, "true") == 0);
+    }
+
     if (str_parms_get_int(parms, "g_call_state", &val) >= 0) {
         bool ap_call_changed = false;
         ALOGI("%s: g_call_state = 0x%x", __func__, val);
@@ -1033,6 +1045,20 @@ void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
         }
         str_parms_add_int(reply, "left", (int)(energy >> 16));
         str_parms_add_int(reply, "right", (int)(energy & 0xffff));
+    }
+
+    if (str_parms_get_str(query, "l_mic_input_control_mode", value, sizeof(value)) >= 0) {
+        int mode = (sdev->mic_input_control_mode <= 9) ? sdev->mic_input_control_mode : -1;
+        str_parms_add_int(reply, "l_mic_input_control_mode", mode);
+    }
+
+    if (str_parms_get_str(query, "l_mic_input_control_mode_2mic", value, sizeof(value)) >= 0) {
+        int mode = (sdev->mic_input_control_mode >= 10) ? (sdev->mic_input_control_mode - 10) : -1;
+        str_parms_add_int(reply, "l_mic_input_control_mode_2mic", mode);
+    }
+
+    if (str_parms_get_str(query, "l_call_nc_booster_enable", value, sizeof(value)) >= 0) {
+        str_parms_add_int(reply, "l_call_nc_booster_enable", sdev->nc_booster_mode);
     }
 }
 
@@ -1840,6 +1866,43 @@ int sec_set_parameters(struct audio_device *adev, struct str_parms *parms)
         str_parms_del(parms, "l_multi_mic_key");
     }
 
+    if (str_parms_get_int(parms, "l_mic_input_control_mode", &val) >= 0) {
+        if (sdev->mic_input_control_mode != val) {
+            sdev->mic_input_control_mode = val;
+            ALOGD("%s: voip_isolation_mode = %d", __func__, val);
+            sec_set_voip_effect_videocall(adev);
+        }
+        str_parms_del(parms, "l_mic_input_control_mode");
+    }
+
+    if (str_parms_get_int(parms, "l_mic_input_control_mode_2mic", &val) >= 0) {
+        if (val >= 0 && val <= 100) {
+            int mode = val + 10;
+            if (sdev->mic_input_control_mode != mode) {
+                ALOGI("%s: mic_input_control_mode(2mic) changed (%d -> %d)", __func__,
+                      sdev->mic_input_control_mode, mode);
+                sdev->mic_input_control_mode = mode;
+                if (voice_extn_compress_voip_is_active(adev))
+                    select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+            }
+        }
+        str_parms_del(parms, "l_mic_input_control_mode_2mic");
+    }
+
+    if (str_parms_get_int(parms, "l_call_nc_booster_enable", &val) >= 0) {
+        if (sdev->nc_booster_mode != val) {
+            sdev->nc_booster_mode = val;
+            ALOGI("%s: nc_booster_mode = %d", __func__, val);
+            if (voice_is_in_call(adev) && sdev->cur_modem < 2) {
+                select_devices(adev, sdev->modem_usecase[sdev->cur_modem]);
+                voice_set_volume(adev, adev->voice.volume);
+            } else if (voice_extn_compress_voip_is_active(adev)) {
+                select_devices(adev, USECASE_COMPRESS_VOIP_CALL);
+            }
+        }
+        str_parms_del(parms, "l_call_nc_booster_enable");
+    }
+
     return 0;
 }
 
@@ -2076,4 +2139,110 @@ int sec_route_input_stream(struct stream_in *in, audio_source_t new_source)
     }
 
     return 0;
+}
+
+void sec_voice_set_dha_data(struct audio_device *adev, const char *param_str, int action)
+{
+    struct sec_audio_device *sdev;
+    struct mixer_ctl *ctl;
+    int reset_data[14] = {0};
+
+    if (!adev || !adev->sec_adev)
+        return;
+
+    sdev = adev->sec_adev;
+    if (action != 2 && !sdev->dha_call_param_enabled)
+        return;
+
+    if (action == 2) {
+        char buf[64] = {0};
+        char *saveptr = NULL;
+        char *tok;
+        int idx = 0;
+
+        memset(sdev->dha_data, 0, sizeof(sdev->dha_data));
+        if (param_str) {
+            strlcpy(buf, param_str, sizeof(buf));
+            tok = strtok_r(buf, ",", &saveptr);
+            while (tok && idx < 14) {
+                sdev->dha_data[idx++] = atoi(tok);
+                tok = strtok_r(NULL, ",", &saveptr);
+            }
+            if (sdev->dha_data[0] == 0)
+                memset(sdev->dha_data, 0, sizeof(sdev->dha_data));
+        }
+    }
+
+    if (action == 0) {
+        ctl = mixer_get_ctl_by_name(adev->mixer, "Sec Set DHA data");
+        if (!ctl) {
+            ALOGE("%s: Could not get ctl for Sec Set DHA data", __func__);
+            return;
+        }
+        ALOGD("%s: reset DHA data", __func__);
+        mixer_ctl_set_array(ctl, reset_data, 14);
+        return;
+    }
+
+    if (adev->mode != AUDIO_MODE_IN_CALL &&
+        !(adev->mode == AUDIO_MODE_IN_COMMUNICATION && (sdev->voip_wifi || sdev->csvt_mode))) {
+        ALOGV("%s: skip DHA update outside call/VoWiFi/CSVT mode", __func__);
+        return;
+    }
+
+    ctl = mixer_get_ctl_by_name(adev->mixer, "Sec Set DHA data");
+    if (!ctl) {
+        ALOGE("%s: Could not get ctl for Sec Set DHA data", __func__);
+        return;
+    }
+
+    ALOGD("%s: set DHA mode:%d select:%d", __func__, sdev->dha_data[0], sdev->dha_data[1]);
+    mixer_ctl_set_array(ctl, sdev->dha_data, 14);
+}
+
+int sec_platform_set_speaker_sensor(struct audio_device *adev, int state)
+{
+    if (!adev)
+        return -EINVAL;
+
+    ALOGV("%s: state = %d", __func__, state);
+    return sec_set_mixer_value_int(adev, "Speaker Sensor Mode", state);
+}
+
+void sec_set_dsp_aec_effect(struct audio_device *adev, struct stream_in *in)
+{
+    int enable = 1;
+
+    if (!adev)
+        return;
+
+    if (in && in->source != AUDIO_SOURCE_MIC && adev->mode != AUDIO_MODE_IN_CALL)
+        enable = in->enable_aec ? 1 : 0;
+
+    sec_set_mixer_value_int(adev, "DSP AEC Effect", enable);
+}
+
+int sec_set_voip_effect_videocall(struct audio_device *adev)
+{
+    struct sec_audio_device *sdev;
+    struct audio_usecase *uc;
+    int effect_type;
+
+    if (!adev || !adev->sec_adev)
+        return 0;
+
+    sdev = adev->sec_adev;
+    effect_type = sdev->mic_input_control_mode;
+    if (effect_type < 0 || effect_type >= 10)
+        return 0;
+
+    uc = get_usecase_from_list(adev, USECASE_COMPRESS_VOIP_CALL);
+    if (!uc || !uc->stream.out)
+        return 0;
+
+    if (!compare_device_type(&uc->stream.out->device_list, AUDIO_DEVICE_OUT_SPEAKER))
+        effect_type = 0;
+
+    ALOGD("%s: effect_type = %d", __func__, effect_type);
+    return sec_set_mixer_value_int(adev, "Voice Isolation Mode", effect_type);
 }
