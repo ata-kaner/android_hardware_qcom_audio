@@ -28,6 +28,7 @@ struct stream_out;
 struct stream_in;
 struct audio_usecase;
 struct pcm;
+struct mixer;
 
 #ifdef SEC_AUDIO_ENABLED
 
@@ -65,6 +66,14 @@ struct sec_audio_device {
     int sb_mode;
     int sb_rotation[2]; /* [0]: stream_slot, [1]: rotation */
     int sb_flatmotion;
+
+    /* Offload effect VSP / LRSM state */
+    void *offload_effect_lib;
+    void (*effect_update_by_hal)(struct mixer *mixer, unsigned int mask);
+    bool offload_effect_active;
+    bool stream_music_active;
+    int offload_vsp_param;
+    int offload_lrsm[2]; /* [0]: to_mono, [1]: balance - 50 */
 };
 
 struct sec_stream_out {
@@ -146,6 +155,11 @@ void sec_set_soundbooster_rotation(struct stream_out *out);
 void sec_set_soundbooster_volume(struct stream_out *out);
 void sec_set_soundbooster_flatmotion(struct audio_device *adev);
 void sec_set_fm_soundbooster_vol(struct audio_device *adev, float vol);
+
+void sec_offload_effect_update(struct audio_device *adev, unsigned int mask);
+void sec_offload_effect_start(struct audio_device *adev);
+void sec_offload_effect_stop(struct audio_device *adev);
+void sec_offload_effect_reset(struct audio_device *adev);
 
 #else
 
@@ -244,6 +258,11 @@ static inline void sec_set_soundbooster_volume(struct stream_out *out __unused) 
 static inline void sec_set_soundbooster_flatmotion(struct audio_device *adev __unused) {}
 static inline void sec_set_fm_soundbooster_vol(struct audio_device *adev __unused,
                                                float vol __unused) {}
+static inline void sec_offload_effect_update(struct audio_device *adev __unused,
+                                             unsigned int mask __unused) {}
+static inline void sec_offload_effect_start(struct audio_device *adev __unused) {}
+static inline void sec_offload_effect_stop(struct audio_device *adev __unused) {}
+static inline void sec_offload_effect_reset(struct audio_device *adev __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

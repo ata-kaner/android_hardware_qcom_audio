@@ -4599,6 +4599,8 @@ static int out_standby(struct audio_stream *stream)
         }
 
         pthread_mutex_lock(&adev->lock);
+        if (is_offload_usecase(out->usecase))
+            sec_offload_effect_stop(adev);
 
         amplifier_output_stream_standby((struct audio_stream_out *) stream);
 
@@ -4713,6 +4715,7 @@ int out_standby_l(struct audio_stream *stream)
 
         if (is_offload_usecase(out->usecase)) {
             stop_compressed_output_l(out);
+            sec_offload_effect_stop(adev);
         }
 
         out->standby = true;
@@ -5979,6 +5982,8 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer,
             last_known_cal_step = -1;
         }
         sec_apply_upscaler_mixer(adev, is_offload_usecase(out->usecase));
+        if (is_offload_usecase(out->usecase))
+            sec_offload_effect_start(adev);
         sec_set_soundbooster_rotation(out);
         sec_set_soundbooster_volume(out);
         sec_set_soundbooster_flatmotion(adev);

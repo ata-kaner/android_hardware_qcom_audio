@@ -16,12 +16,14 @@
 
 #define LOG_TAG "audio_hw_sec"
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 #include <cutils/properties.h>
 #include <log/log.h>
 
@@ -32,6 +34,9 @@
 #include "voice.h"
 #include "voice_extn.h"
 #include "sec_audio.h"
+
+#define SEC_OFFLOAD_EFFECT_LIB_PATH "/vendor/lib/soundfx/libaudioeffectoffload.so"
+#define SEC_OFFLOAD_VSP_DEFAULT     1000
 
 static struct audio_device *g_sec_adev_inst = NULL;
 
@@ -111,6 +116,21 @@ int sec_adev_open(struct audio_device *adev)
     sdev->ext_samplerate = 48000;
     sdev->upscaler_mode = 0;
     sdev->need_update_upscaler = false;
+    sdev->offload_vsp_param = SEC_OFFLOAD_VSP_DEFAULT;
+
+    if (access(SEC_OFFLOAD_EFFECT_LIB_PATH, R_OK) == 0) {
+        sdev->offload_effect_lib = dlopen(SEC_OFFLOAD_EFFECT_LIB_PATH, RTLD_NOW);
+        if (!sdev->offload_effect_lib) {
+            ALOGW("%s: dlopen failed for %s", __func__, SEC_OFFLOAD_EFFECT_LIB_PATH);
+        } else {
+            ALOGV("%s: dlopen successful for %s", __func__, SEC_OFFLOAD_EFFECT_LIB_PATH);
+            sdev->effect_update_by_hal =
+                    (void (*)(struct mixer *, unsigned int))dlsym(sdev->offload_effect_lib,
+                                                                  "effect_update_by_hal");
+            if (sdev->effect_update_by_hal)
+                sdev->effect_update_by_hal(adev->mixer, 0);
+        }
+    }
 
     adev->sec_adev = sdev;
     g_sec_adev_inst = adev;
@@ -127,6 +147,11 @@ void sec_adev_close(struct audio_device *adev)
         if (adev->sec_adev->dsm_tx_pcm) {
             pcm_close(adev->sec_adev->dsm_tx_pcm);
             adev->sec_adev->dsm_tx_pcm = NULL;
+        }
+        if (adev->sec_adev->offload_effect_lib) {
+            dlclose(adev->sec_adev->offload_effect_lib);
+            adev->sec_adev->offload_effect_lib = NULL;
+            adev->sec_adev->effect_update_by_hal = NULL;
         }
         free(adev->sec_adev);
         adev->sec_adev = NULL;
@@ -1744,6 +1769,32 @@ int sec_set_parameters(struct audio_device *adev, struct str_parms *parms)
         sec_set_soundbooster_flatmotion(adev);
     }
 
+    if (str_parms_get_int(parms, "g_effect_offload_vsp_param", &val) >= 0) {
+        sdev->offload_vsp_param = val;
+        if (sdev->offload_effect_active)
+            sec_offload_effect_update(adev, 0x40);
+    }
+
+    if (str_parms_get_int(parms, "g_effect_sound_balance_value", &val) >= 0) {
+        if (val >= 0 && val <= 100) {
+            sdev->offload_lrsm[1] = val - 50;
+            if (sdev->offload_effect_active)
+                sec_offload_effect_update(adev, 0x80);
+        }
+    }
+
+    if (str_parms_get_str(parms, "g_effect_to_mono_enable", value, sizeof(value)) >= 0) {
+        sdev->offload_lrsm[0] = (strcmp(value, "true") == 0) ? 1 : 0;
+        if (sdev->offload_effect_active)
+            sec_offload_effect_update(adev, 0x80);
+    }
+
+    if (str_parms_get_str(parms, "l_stream_music_active", value, sizeof(value)) >= 0) {
+        sdev->stream_music_active = (strcmp(value, "true") == 0);
+        sec_offload_effect_update(adev, sdev->stream_music_active ? 0x100000 : 0x200000);
+        str_parms_del(parms, "l_stream_music_active");
+    }
+
     return 0;
 }
 
@@ -1871,4 +1922,75 @@ void sec_set_fm_soundbooster_vol(struct audio_device *adev, float vol)
     sb_vol = (int)(vol * 15.0f * 540.0f);
     ALOGD("%s: SB FM RX Volume set %d", __func__, sb_vol);
     sec_set_mixer_value_int(adev, "SB FM RX Volume", sb_vol);
+}
+
+void sec_offload_effect_update(struct audio_device *adev, unsigned int mask)
+{
+    struct sec_audio_device *sdev;
+    struct mixer_ctl *ctl;
+
+    if (!adev || !adev->sec_adev)
+        return;
+
+    sdev = adev->sec_adev;
+
+    if (mask & 0x40) {
+        ctl = mixer_get_ctl_by_name(adev->mixer, "VSP data");
+        if (ctl) {
+            mixer_ctl_set_value(ctl, 0, sdev->offload_vsp_param);
+            ALOGD("%s: VSP,%d", __func__, sdev->offload_vsp_param);
+        }
+    } else if (mask & 0x4000) {
+        sdev->offload_vsp_param = SEC_OFFLOAD_VSP_DEFAULT;
+    }
+
+    if (mask & 0x80) {
+        ctl = mixer_get_ctl_by_name(adev->mixer, "LRSM data");
+        if (ctl) {
+            mixer_ctl_set_array(ctl, sdev->offload_lrsm, 2);
+            ALOGD("%s: Sound Balance,%d,%d", __func__,
+                  sdev->offload_lrsm[0], sdev->offload_lrsm[1]);
+        }
+    }
+
+    if (sdev->effect_update_by_hal) {
+        if (mask & 0x14003f)
+            sdev->effect_update_by_hal(adev->mixer, mask & 0x14003f);
+        else if (mask & 0x283f00)
+            sdev->effect_update_by_hal(adev->mixer, mask & 0x283f00);
+    }
+}
+
+void sec_offload_effect_start(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return;
+
+    adev->sec_adev->offload_effect_active = true;
+    sec_offload_effect_update(adev, 0x1500ff);
+}
+
+void sec_offload_effect_stop(struct audio_device *adev)
+{
+    struct sec_audio_device *sdev;
+
+    if (!adev || !adev->sec_adev)
+        return;
+
+    sdev = adev->sec_adev;
+    if (!sdev->offload_effect_active)
+        return;
+
+    sdev->offload_effect_active = false;
+    if (sdev->effect_update_by_hal)
+        sdev->effect_update_by_hal(NULL, 0);
+}
+
+void sec_offload_effect_reset(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return;
+
+    adev->sec_adev->offload_effect_active = false;
+    adev->sec_adev->offload_vsp_param = SEC_OFFLOAD_VSP_DEFAULT;
 }
