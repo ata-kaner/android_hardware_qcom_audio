@@ -806,7 +806,12 @@ void audio_extn_utils_update_stream_output_app_type_cfg(void *platform,
     list_for_each(node_i, streams_output_cfg_list) {
         s_info = node_to_item(node_i, struct streams_io_cfg, list);
         /* Along with flags do profile matching if set at either end.*/
+#ifdef SEC_AUDIO_ENABLED
+        audio_output_flags_t match_flags = flags & ~(audio_output_flags_t)0x00600000;
+        if (s_info->flags.out_flags == match_flags &&
+#else
         if (s_info->flags.out_flags == flags &&
+#endif
             ((profile[0] == '\0' && s_info->profile[0] == '\0') ||
              strncmp(s_info->profile, profile, sizeof(s_info->profile)) == 0)) {
             list_for_each(node_j, &s_info->format_list) {
@@ -1622,9 +1627,17 @@ uint32_t hal_format_to_pcm(audio_format_t hal_format)
     uint32_t pcm_format;
 
     switch (hal_format) {
+#ifdef SEC_AUDIO_ENABLED
+    case AUDIO_FORMAT_PCM_8_24_BIT:
+        pcm_format = PCM_FORMAT_S24_LE;
+        break;
+    case AUDIO_FORMAT_PCM_32_BIT:
+    case AUDIO_FORMAT_PCM_FLOAT: {
+#else
     case AUDIO_FORMAT_PCM_32_BIT:
     case AUDIO_FORMAT_PCM_8_24_BIT:
     case AUDIO_FORMAT_PCM_FLOAT: {
+#endif
         if (platform_supports_true_32bit())
             pcm_format = PCM_FORMAT_S32_LE;
         else

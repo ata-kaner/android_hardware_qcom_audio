@@ -8546,7 +8546,15 @@ int adev_open_output_stream(struct audio_hw_device *dev,
         out->hal_ip_format = format = out->format;
         out->config.format = hal_format_to_pcm(out->hal_ip_format);
         out->hal_op_format = pcm_format_to_hal(out->config.format);
+#ifdef SEC_AUDIO_ENABLED
+        if (out->hal_op_format == AUDIO_FORMAT_PCM_8_24_BIT ||
+            out->hal_op_format == AUDIO_FORMAT_PCM_24_BIT_PACKED)
+            out->bit_width = 24;
+        else
+            out->bit_width = format_to_bitwidth_table[out->hal_op_format] << 3;
+#else
         out->bit_width = format_to_bitwidth_table[out->hal_op_format] << 3;
+#endif
         out->config.rate = config->sample_rate;
         out->sample_rate = out->config.rate;
         out->config.channels = channels;
