@@ -1,0 +1,65 @@
+/*
+ * Copyright (C) 2026 The LineageOS Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#ifndef SEC_AUDIO_H
+#define SEC_AUDIO_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <cutils/str_parms.h>
+#include <system/audio.h>
+
+struct audio_device;
+struct stream_out;
+struct stream_in;
+struct audio_usecase;
+
+#ifdef SEC_AUDIO_ENABLED
+
+struct sec_audio_device {
+    bool dual_spk_left_power_enabled;
+    bool upper_spk_amp_muted;
+    bool spk_amp_muted;
+};
+
+struct sec_stream_out {
+    bool initialized;
+};
+
+struct sec_stream_in {
+    bool pcm_reconfig;
+};
+
+int sec_adev_open(struct audio_device *adev);
+void sec_adev_close(struct audio_device *adev);
+int sec_open_output_stream(struct stream_out *out);
+void sec_close_output_stream(struct stream_out *out);
+int sec_open_input_stream(struct stream_in *in);
+void sec_close_input_stream(struct stream_in *in);
+struct audio_device *sec_get_audio_device_instance(void);
+
+#else
+
+static inline int sec_adev_open(struct audio_device *adev __unused) { return 0; }
+static inline void sec_adev_close(struct audio_device *adev __unused) {}
+static inline int sec_open_output_stream(struct stream_out *out __unused) { return 0; }
+static inline void sec_close_output_stream(struct stream_out *out __unused) {}
+static inline int sec_open_input_stream(struct stream_in *in __unused) { return 0; }
+static inline void sec_close_input_stream(struct stream_in *in __unused) {}
+
+#endif /* SEC_AUDIO_ENABLED */
+
+#endif /* SEC_AUDIO_H */

@@ -479,6 +479,9 @@ struct stream_out {
 
     simple_stats_t fifo_underruns;  // TODO: keep a list of the last N fifo underrun times.
     simple_stats_t start_latency_ms;
+#ifdef SEC_AUDIO_ENABLED
+    struct sec_stream_out *sec_out;
+#endif
 };
 
 struct stream_in {
@@ -534,6 +537,9 @@ struct stream_in {
     error_log_t *error_log;
 
     simple_stats_t start_latency_ms;
+#ifdef SEC_AUDIO_ENABLED
+    struct sec_stream_in *sec_in;
+#endif
 };
 
 typedef enum {
@@ -749,6 +755,9 @@ struct audio_device {
     bool ha_proxy_enable;
 
     amplifier_device_t *amp;
+#ifdef SEC_AUDIO_ENABLED
+    struct sec_audio_device *sec_adev;
+#endif
 };
 
 struct audio_patch_record {

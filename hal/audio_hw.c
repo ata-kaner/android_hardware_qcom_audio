@@ -79,6 +79,7 @@
 #include "platform_api.h"
 #include <platform.h>
 #include "audio_extn.h"
+#include "sec_audio.h"
 #include "voice_extn.h"
 #include "ip_hdlr_intf.h"
 
@@ -8655,6 +8656,12 @@ int adev_open_output_stream(struct audio_hw_device *dev,
     }
     out_ctxt->output = out;
 
+    ret = sec_open_output_stream(out);
+    if (ret < 0) {
+        free(out_ctxt);
+        goto error_open;
+    }
+
     pthread_mutex_lock(&adev->lock);
     list_add_tail(&adev->active_outputs_list, &out_ctxt->list);
     pthread_mutex_unlock(&adev->lock);
@@ -8663,6 +8670,7 @@ int adev_open_output_stream(struct audio_hw_device *dev,
     return 0;
 
 error_open:
+    sec_close_output_stream(out);
     if (out->convert_buffer)
         free(out->convert_buffer);
     free(out);
@@ -8751,6 +8759,7 @@ void adev_close_output_stream(struct audio_hw_device *dev __unused,
     } else {
         ALOGW("%s, output stream already closed", __func__);
     }
+    sec_close_output_stream(out);
     free(stream);
     pthread_mutex_unlock(&adev->lock);
     ALOGV("%s: exit", __func__);
@@ -9770,6 +9779,12 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     }
     in_ctxt->input = in;
 
+    ret = sec_open_input_stream(in);
+    if (ret < 0) {
+        free(in_ctxt);
+        goto err_open;
+    }
+
     pthread_mutex_lock(&adev->lock);
     list_add_tail(&adev->active_inputs_list, &in_ctxt->list);
     pthread_mutex_unlock(&adev->lock);
@@ -9778,6 +9793,7 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     return ret;
 
 err_open:
+    sec_close_input_stream(in);
     if (in->usecase == USECASE_AUDIO_RECORD) {
         pthread_mutex_lock(&adev->lock);
         adev->pcm_record_uc_state = 0;
@@ -9872,6 +9888,7 @@ static void adev_close_input_stream(struct audio_hw_device *dev,
     } else {
         ALOGW("%s, input stream already closed", __func__);
     }
+    sec_close_input_stream(in);
     free(stream);
     pthread_mutex_unlock(&adev->lock);
     return;
@@ -10378,6 +10395,7 @@ static int adev_close(hw_device_t *device)
         if(adev->ext_hw_plugin)
             audio_extn_ext_hw_plugin_deinit(adev->ext_hw_plugin);
         audio_extn_auto_hal_deinit();
+        sec_adev_close(adev);
         free_map(adev->patch_map);
         free_map(adev->io_streams_map);
         free(device);
@@ -10685,6 +10703,12 @@ static int adev_open(const hw_module_t *module, const char *name,
 
     audio_extn_auto_hal_init(adev);
     adev->ext_hw_plugin = audio_extn_ext_hw_plugin_init(adev);
+
+    ret = sec_adev_open(adev);
+    if (ret < 0) {
+        ALOGE("%s: Failed to init samsung audio device data, aborting.", __func__);
+        goto adev_open_err;
+    }
 
     if (access(VISUALIZER_LIBRARY_PATH, R_OK) == 0) {
         adev->visualizer_lib = dlopen(VISUALIZER_LIBRARY_PATH, RTLD_NOW);
