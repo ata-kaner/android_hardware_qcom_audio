@@ -8935,14 +8935,18 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
     ret = str_parms_get_int(parms, "rotation", &val);
     if (ret >= 0) {
+#ifndef SEC_AUDIO_ENABLED
         bool reverse_speakers = false;
+#endif
         int camera_rotation = CAMERA_ROTATION_LANDSCAPE;
         switch (val) {
         // FIXME: note that the code below assumes that the speakers are in the correct placement
         //   relative to the user when the device is rotated 90deg from its default rotation. This
         //   assumption is device-specific, not platform-specific like this code.
         case 270:
+#ifndef SEC_AUDIO_ENABLED
             reverse_speakers = true;
+#endif
             camera_rotation = CAMERA_ROTATION_INVERT_LANDSCAPE;
             break;
         case 0:
@@ -8962,11 +8966,18 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             //   - set rotation and cache the rotation value
             adev->camera_orientation =
                 (adev->camera_orientation & ~CAMERA_ROTATION_MASK) | camera_rotation;
+#ifdef SEC_AUDIO_ENABLED
+            sec_update_soundbooster_rotation_info(adev, val / 90);
+            struct listnode *node;
+            list_for_each(node, &adev->usecase_list) {
+                struct audio_usecase *uc = node_to_item(node, struct audio_usecase, list);
+                if (uc->type == PCM_PLAYBACK && uc->stream.out)
+                    sec_set_soundbooster_rotation(uc->stream.out);
+            }
+#else
             if (!audio_extn_is_maxx_audio_enabled())
                 platform_check_and_set_swap_lr_channels(adev, reverse_speakers);
-            sec_update_soundbooster_rotation_info(adev, val / 90);
-            if (adev->primary_output)
-                sec_set_soundbooster_rotation(adev->primary_output);
+#endif
         }
     }
 
