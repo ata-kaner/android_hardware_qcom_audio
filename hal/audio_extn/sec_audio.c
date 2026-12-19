@@ -18,12 +18,29 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 #include <log/log.h>
 
 #include "audio_hw.h"
+#include "platform.h"
+#include "platform_api.h"
 #include "sec_audio.h"
 
 static struct audio_device *g_sec_adev_inst = NULL;
+
+enum {
+    SEC_FM_DEV_HEADSET = 0,
+    SEC_FM_DEV_SPEAKER,
+    SEC_FM_DEV_USB_HEADPHONES,
+    SEC_FM_DEV_MAX
+};
+
+static int fm_pcm_device_table[SEC_FM_DEV_MAX][2] = {
+    [SEC_FM_DEV_HEADSET]        = {-1, -1},
+    [SEC_FM_DEV_SPEAKER]        = {-1, -1},
+    [SEC_FM_DEV_USB_HEADPHONES] = {-1, -1},
+};
 
 struct audio_device *sec_get_audio_device_instance(void)
 {
@@ -118,4 +135,92 @@ void sec_close_input_stream(struct stream_in *in)
 
     free(in->sec_in);
     in->sec_in = NULL;
+}
+
+static int sec_fm_snd_device_to_slot(snd_device_t snd_device)
+{
+    switch (snd_device) {
+    case SND_DEVICE_OUT_FM_HEADSET:
+        return SEC_FM_DEV_HEADSET;
+    case SND_DEVICE_OUT_FM_SPEAKER:
+        return SEC_FM_DEV_SPEAKER;
+    case SND_DEVICE_OUT_FM_USB_HEADPHONES:
+        return SEC_FM_DEV_USB_HEADPHONES;
+    default:
+        return -1;
+    }
+}
+
+int sec_platform_set_snd_device_fm_pcm_id(snd_device_t snd_device, int type, int pcm_id)
+{
+    int slot;
+
+    if (snd_device < SND_DEVICE_MIN || snd_device >= SND_DEVICE_MAX ||
+        (type != PCM_PLAYBACK && type != PCM_CAPTURE)) {
+        ALOGE("%s: Invalid snd_device = %d or type = %d", __func__, snd_device, type);
+        return -EINVAL;
+    }
+
+    slot = sec_fm_snd_device_to_slot(snd_device);
+    if (slot < 0)
+        return 0;
+
+    ALOGV("%s: fm_pcm_device_table[%d][%d] = %d", __func__, slot, type, pcm_id);
+    fm_pcm_device_table[slot][type] = pcm_id;
+    return 0;
+}
+
+int sec_platform_get_fm_pcm_device_id(struct audio_device *adev __unused,
+                                      snd_device_t snd_device, int type)
+{
+    int slot;
+
+    if (type != PCM_PLAYBACK && type != PCM_CAPTURE)
+        return -EINVAL;
+
+    slot = sec_fm_snd_device_to_slot(snd_device);
+    if (slot >= 0 && fm_pcm_device_table[slot][type] >= 0)
+        return fm_pcm_device_table[slot][type];
+
+    return platform_get_pcm_device_id(USECASE_AUDIO_PLAYBACK_FM, type);
+}
+
+void sec_process_fm_pcm_id(const char **attr)
+{
+    int snd_device;
+    int type;
+    int id;
+
+    if (!attr || !attr[0] || !attr[1] || strcmp(attr[0], "name") != 0) {
+        ALOGE("%s: 'name' not found, no fm_pcm_id set!", __func__);
+        return;
+    }
+
+    snd_device = platform_get_snd_device_index((char *)attr[1]);
+    if (snd_device < 0) {
+        ALOGE("%s: snd_device %s not found!", __func__, attr[1]);
+        return;
+    }
+
+    if (!attr[2] || !attr[3] || strcmp(attr[2], "type") != 0) {
+        ALOGE("%s: type not mentioned", __func__);
+        return;
+    }
+
+    if (!strcasecmp(attr[3], "in")) {
+        type = PCM_CAPTURE;
+    } else if (!strcasecmp(attr[3], "out")) {
+        type = PCM_PLAYBACK;
+    } else {
+        ALOGE("%s: type must be IN or OUT", __func__);
+        return;
+    }
+
+    if (!attr[4] || !attr[5] || strcmp(attr[4], "id") != 0) {
+        ALOGE("%s: id not mentioned", __func__);
+        return;
+    }
+
+    id = atoi(attr[5]);
+    sec_platform_set_snd_device_fm_pcm_id(snd_device, type, id);
 }

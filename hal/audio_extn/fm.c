@@ -29,6 +29,7 @@
 #include "audio_hw.h"
 #include "platform.h"
 #include "platform_api.h"
+#include "sec_audio.h"
 #include <stdlib.h>
 #include <cutils/str_parms.h>
 #include <audio_extn.h>
@@ -207,6 +208,10 @@ static int32_t fm_start(struct audio_device *adev, audio_devices_t outputDevices
 
     pcm_dev_rx_id = platform_get_pcm_device_id(uc_info->id, PCM_PLAYBACK);
     pcm_dev_tx_id = platform_get_pcm_device_id(uc_info->id, PCM_CAPTURE);
+#ifdef SEC_AUDIO_ENABLED
+    pcm_dev_rx_id = sec_platform_get_fm_pcm_device_id(adev, uc_info->out_snd_device, PCM_PLAYBACK);
+    pcm_dev_tx_id = sec_platform_get_fm_pcm_device_id(adev, uc_info->out_snd_device, PCM_CAPTURE);
+#endif
 
     if (pcm_dev_rx_id < 0 || pcm_dev_tx_id < 0) {
         ALOGE("%s: Invalid PCM devices (rx: %d tx: %d) for the usecase(%d)",

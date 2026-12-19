@@ -40,6 +40,7 @@
 #include "acdb.h"
 #include "platform_api.h"
 #include "audio_extn.h"
+#include "sec_audio.h"
 #include <platform.h>
 #include <pthread.h>
 #include <math.h>
@@ -83,6 +84,9 @@ typedef enum {
     MMSECNS,
     AUDIO_SOURCE_DELAY,
     DEVICE_NAME,
+#ifdef SEC_AUDIO_ENABLED
+    FM_PCM_ID,
+#endif
 } section_t;
 
 typedef void (* section_process_fn)(const XML_Char **attr);
@@ -147,6 +151,9 @@ static section_process_fn section_table[] = {
     [MMSECNS] = process_fluence_mmsecns,
     [AUDIO_SOURCE_DELAY] = process_audio_source_delay,
     [DEVICE_NAME] = process_device_name,
+#ifdef SEC_AUDIO_ENABLED
+    [FM_PCM_ID] = sec_process_fm_pcm_id,
+#endif
 };
 
 static section_t section;
@@ -1367,6 +1374,10 @@ static void start_tag(void *userdata __unused, const XML_Char *tag_name,
             section = MODULE;
         } else if (strcmp(tag_name, "pcm_ids") == 0) {
             section = PCM_ID;
+#ifdef SEC_AUDIO_ENABLED
+        } else if (strcmp(tag_name, "fm_pcm_ids") == 0) {
+            section = FM_PCM_ID;
+#endif
         } else if (strcmp(tag_name, "backend_names") == 0) {
             section = BACKEND_NAME;
         } else if (strcmp(tag_name, "config_params") == 0) {
@@ -1407,6 +1418,14 @@ static void start_tag(void *userdata __unused, const XML_Char *tag_name,
             section_process_fn fn = section_table[GAIN_LEVEL_MAPPING];
             fn(attr);
         } else if (strcmp(tag_name, "usecase") == 0) {
+#ifdef SEC_AUDIO_ENABLED
+            if (section != PCM_ID && section != FM_PCM_ID) {
+                ALOGE("usecase tag only supported with PCM_ID/FM_PCM_ID section");
+                return;
+            }
+            section_process_fn fn = section_table[section];
+            fn(attr);
+#else
             if (section != PCM_ID) {
                 ALOGE("usecase tag only supported with PCM_ID section");
                 return;
@@ -1414,6 +1433,7 @@ static void start_tag(void *userdata __unused, const XML_Char *tag_name,
 
             section_process_fn fn = section_table[PCM_ID];
             fn(attr);
+#endif
         } else if (strcmp(tag_name, "param") == 0) {
             if ((section != CONFIG_PARAMS) && (section != ACDB_METAINFO_KEY)) {
                 ALOGE("param tag only supported with CONFIG_PARAMS section");
@@ -1566,6 +1586,10 @@ static void end_tag(void *userdata __unused, const XML_Char *tag_name)
         section = MODULE;
     } else if (strcmp(tag_name, "pcm_ids") == 0) {
         section = ROOT;
+#ifdef SEC_AUDIO_ENABLED
+    } else if (strcmp(tag_name, "fm_pcm_ids") == 0) {
+        section = ROOT;
+#endif
     } else if (strcmp(tag_name, "backend_names") == 0) {
         section = ROOT;
     } else if (strcmp(tag_name, "config_params") == 0) {

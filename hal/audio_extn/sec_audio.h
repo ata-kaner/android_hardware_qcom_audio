@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <cutils/str_parms.h>
 #include <system/audio.h>
+#include "platform_api.h"
 
 struct audio_device;
 struct stream_out;
@@ -51,6 +52,10 @@ int sec_open_input_stream(struct stream_in *in);
 void sec_close_input_stream(struct stream_in *in);
 struct audio_device *sec_get_audio_device_instance(void);
 
+void sec_process_fm_pcm_id(const char **attr);
+int sec_platform_set_snd_device_fm_pcm_id(snd_device_t snd_device, int type, int pcm_id);
+int sec_platform_get_fm_pcm_device_id(struct audio_device *adev, snd_device_t snd_device, int type);
+
 #else
 
 static inline int sec_adev_open(struct audio_device *adev __unused) { return 0; }
@@ -59,6 +64,12 @@ static inline int sec_open_output_stream(struct stream_out *out __unused) { retu
 static inline void sec_close_output_stream(struct stream_out *out __unused) {}
 static inline int sec_open_input_stream(struct stream_in *in __unused) { return 0; }
 static inline void sec_close_input_stream(struct stream_in *in __unused) {}
+static inline int sec_platform_get_fm_pcm_device_id(struct audio_device *adev __unused,
+                                                    snd_device_t snd_device __unused,
+                                                    int type __unused)
+{
+    return -1;
+}
 
 #endif /* SEC_AUDIO_ENABLED */
 
