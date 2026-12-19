@@ -27,6 +27,7 @@ struct audio_device;
 struct stream_out;
 struct stream_in;
 struct audio_usecase;
+struct pcm;
 
 #ifdef SEC_AUDIO_ENABLED
 
@@ -34,6 +35,8 @@ struct sec_audio_device {
     bool dual_spk_left_power_enabled;
     bool upper_spk_amp_muted;
     bool spk_amp_muted;
+    bool dsm_tx_enabled;
+    struct pcm *dsm_tx_pcm;
 };
 
 struct sec_stream_out {
@@ -62,6 +65,12 @@ void sec_set_speaker_mute_control(struct audio_device *adev, const char *device_
                                   int uc_type, bool mute);
 void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms);
 
+bool sec_is_vi_feedback_snd_device(snd_device_t snd_device);
+bool sec_dsm_spkr_prot_is_supported(struct audio_device *adev);
+void sec_dsm_spkr_prot_control_tx_topology(bool enable, struct audio_device *adev);
+void sec_dsm_spkr_prot_feedback_enable(struct audio_device *adev,
+                                       snd_device_t snd_device, bool enable);
+
 #else
 
 static inline int sec_adev_open(struct audio_device *adev __unused) { return 0; }
@@ -86,6 +95,9 @@ static inline void sec_set_speaker_mute_control(struct audio_device *adev __unus
                                                 bool mute __unused) {}
 static inline void sec_out_set_parameters(struct stream_out *out __unused,
                                           struct str_parms *parms __unused) {}
+static inline void sec_dsm_spkr_prot_feedback_enable(struct audio_device *adev __unused,
+                                                     snd_device_t snd_device __unused,
+                                                     bool enable __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

@@ -79,6 +79,10 @@ void sec_adev_close(struct audio_device *adev)
         return;
 
     if (adev->sec_adev) {
+        if (adev->sec_adev->dsm_tx_pcm) {
+            pcm_close(adev->sec_adev->dsm_tx_pcm);
+            adev->sec_adev->dsm_tx_pcm = NULL;
+        }
         free(adev->sec_adev);
         adev->sec_adev = NULL;
     }

@@ -1420,6 +1420,7 @@ int enable_snd_device(struct audio_device *adev,
         }
         platform_set_speaker_gain_in_combo(adev, snd_device, true);
     } else {
+        sec_dsm_spkr_prot_feedback_enable(adev, snd_device, true);
         ALOGD("%s: snd_device(%d: %s)", __func__, snd_device, device_name);
 
         /* enable island and power mode on supported device */
@@ -1539,6 +1540,7 @@ int disable_snd_device(struct audio_device *adev,
         sec_add_path_name_by_device(adev, device_name, sizeof(device_name));
         ALOGD("%s: snd_device(%d: %s)", __func__, snd_device, device_name);
 
+        sec_dsm_spkr_prot_feedback_enable(adev, snd_device, false);
         audio_extn_dsm_feedback_enable(adev, snd_device, false);
         amplifier_enable_devices(snd_device, false);
 
