@@ -1400,6 +1400,8 @@ int enable_snd_device(struct audio_device *adev,
          audio_extn_spkr_prot_calib_cancel(adev);
 
     sec_add_path_name_by_device(adev, device_name, sizeof(device_name));
+    if (strstr(device_name, "usb") != NULL)
+        audio_extn_usb_set_gain(device_name);
 
     audio_extn_dsm_feedback_enable(adev, snd_device, true);
     amplifier_enable_devices(snd_device, true);

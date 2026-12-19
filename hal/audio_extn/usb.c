@@ -99,6 +99,9 @@ struct usb_card_config {
     int usb_sidetone_vol_max;
     int endian;
     char usbid[USBID_SIZE];
+#ifdef SEC_AUDIO_ENABLED
+    struct audio_route *usb_audio_route;
+#endif
 };
 
 struct usb_module {
@@ -122,6 +125,99 @@ static const char * const usb_sidetone_volume_str[] = {
     "Sidetone Playback Volume",
     "Mic Playback Volume",
 };
+
+#ifdef SEC_AUDIO_ENABLED
+#define USB_NOTIFY_CARDS_SYSFS_PATH "/sys/class/usb_notify/usb_control/cards"
+#define USB_MIXER_XML_DEFAULT_PATH  "/vendor/etc/mixer_usb_default.xml"
+#define USB_MIXER_XML_GRAY_PATH     "/vendor/etc/mixer_usb_gray.xml"
+#define USB_GAIN_PATH_MAX_LEN       128
+
+static void usb_audio_gain_load_xml(struct usb_card_config *usb_card_info)
+{
+    const char *xml_path = NULL;
+
+    if (!usb_card_info || usb_card_info->usb_card < 0)
+        return;
+
+    if (usb_card_info->usb_audio_route) {
+        audio_route_free(usb_card_info->usb_audio_route);
+        usb_card_info->usb_audio_route = NULL;
+    }
+
+    if (access(USB_MIXER_XML_DEFAULT_PATH, R_OK) == 0)
+        xml_path = USB_MIXER_XML_DEFAULT_PATH;
+    else if (access(USB_MIXER_XML_GRAY_PATH, R_OK) == 0)
+        xml_path = USB_MIXER_XML_GRAY_PATH;
+
+    if (!xml_path)
+        return;
+
+    usb_card_info->usb_audio_route = audio_route_init(usb_card_info->usb_card, xml_path);
+    if (!usb_card_info->usb_audio_route) {
+        ALOGW("%s: failed to init usb audio route from %s for card %d",
+              __func__, xml_path, usb_card_info->usb_card);
+    } else {
+        ALOGD("%s: loaded usb gain xml %s for card %d",
+              __func__, xml_path, usb_card_info->usb_card);
+    }
+}
+
+void audio_extn_usb_set_gain(const char *device_name)
+{
+    struct listnode *node;
+    struct usb_card_config *card_info;
+    char gain_path[USB_GAIN_PATH_MAX_LEN] = {0};
+
+    if (!device_name || !usbmod) {
+        ALOGV("%s: Invalid usb-mixer path", __func__);
+        return;
+    }
+
+    snprintf(gain_path, sizeof(gain_path), "%s-gain", device_name);
+
+    list_for_each(node, &usbmod->usb_card_conf_list) {
+        card_info = node_to_item(node, struct usb_card_config, list);
+        if (card_info->usb_audio_route) {
+            ALOGD("%s: setting %s on card %d", __func__, gain_path, card_info->usb_card);
+            audio_route_apply_and_update_path(card_info->usb_audio_route, gain_path);
+        }
+    }
+}
+
+bool audio_extn_usb_recognition_state(int card)
+{
+    FILE *fp;
+    char buf[1024] = {0};
+    char card_str[32] = {0};
+    size_t len;
+    char *match;
+    bool recognized = false;
+
+    if (card < 0)
+        return false;
+
+    fp = fopen(USB_NOTIFY_CARDS_SYSFS_PATH, "r");
+    if (!fp) {
+        ALOGV("%s: %s unavailable, assuming card %d recognized",
+              __func__, USB_NOTIFY_CARDS_SYSFS_PATH, card);
+        return true;
+    }
+
+    len = fread(buf, 1, sizeof(buf) - 1, fp);
+    fclose(fp);
+
+    if (len > 0) {
+        buf[len] = '\0';
+        snprintf(card_str, sizeof(card_str), "card%d", card);
+        match = strstr(buf, card_str);
+        if (match && match > buf && match[-1] == '*')
+            recognized = true;
+    }
+
+    ALOGD("%s: card%d state=%d", __func__, card, recognized);
+    return recognized;
+}
+#endif
 
 static int usb_get_sidetone_gain(struct usb_card_config *card_info)
 {
@@ -1217,6 +1313,9 @@ void usb_add_device(audio_devices_t device, int card)
             usb_card_info->usb_card = card;
             usb_card_info->usb_device_type = device;
             usb_get_sidetone_mixer(usb_card_info);
+#ifdef SEC_AUDIO_ENABLED
+            usb_audio_gain_load_xml(usb_card_info);
+#endif
             list_add_tail(&usbmod->usb_card_conf_list, &usb_card_info->list);
             goto exit;
         }
@@ -1229,6 +1328,9 @@ void usb_add_device(audio_devices_t device, int card)
             usb_card_info->usb_card = card;
             usb_card_info->usb_device_type = device;
             usbmod->is_capture_supported = true;
+#ifdef SEC_AUDIO_ENABLED
+            usb_audio_gain_load_xml(usb_card_info);
+#endif
             list_add_tail(&usbmod->usb_card_conf_list, &usb_card_info->list);
             goto exit;
         }
@@ -1278,6 +1380,12 @@ void usb_remove_device(audio_devices_t device, int card)
                 list_remove(node_j);
                 free(node_to_item(node_j, struct usb_device_config, list));
             }
+#ifdef SEC_AUDIO_ENABLED
+            if (card_info->usb_audio_route) {
+                audio_route_free(card_info->usb_audio_route);
+                card_info->usb_audio_route = NULL;
+            }
+#endif
             list_remove(node_i);
             free(node_to_item(node_i, struct usb_card_config, list));
         }

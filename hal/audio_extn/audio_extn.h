@@ -307,6 +307,13 @@ int audio_extn_usb_check_and_set_svc_int(struct audio_usecase *uc_info,
 bool audio_extn_usb_is_reconfig_req();
 void audio_extn_usb_set_reconfig(bool is_required);
 bool audio_extn_usb_is_sidetone_volume_enabled();
+#ifdef SEC_AUDIO_ENABLED
+void audio_extn_usb_set_gain(const char *device_name);
+bool audio_extn_usb_recognition_state(int card);
+#else
+static inline void audio_extn_usb_set_gain(const char *device_name __unused) {}
+static inline bool audio_extn_usb_recognition_state(int card __unused) { return true; }
+#endif
 //------------------------------------------------------------------------------------
 
 // START: A2DP_OFFLOAD FEATURE ==================================================
