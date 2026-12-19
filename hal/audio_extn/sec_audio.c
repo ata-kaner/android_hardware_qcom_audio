@@ -117,6 +117,7 @@ int sec_adev_open(struct audio_device *adev)
     sdev->upscaler_mode = 0;
     sdev->need_update_upscaler = false;
     sdev->offload_vsp_param = SEC_OFFLOAD_VSP_DEFAULT;
+    sdev->beamforming_mode = -1;
 
     if (access(SEC_OFFLOAD_EFFECT_LIB_PATH, R_OK) == 0) {
         sdev->offload_effect_lib = dlopen(SEC_OFFLOAD_EFFECT_LIB_PATH, RTLD_NOW);
@@ -1014,6 +1015,25 @@ void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
     if (str_parms_get_str(query, "l_effect_soundbooster_dsp_support", value, sizeof(value)) >= 0) {
         str_parms_add_str(reply, "l_effect_soundbooster_dsp_support", "true");
     }
+
+    if (str_parms_get_str(query, "g_record_tx_inversion", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "g_record_tx_inversion",
+                          sdev->record_tx_inversion ? "true" : "false");
+    }
+
+    if (str_parms_get_str(query, "g_record_conversation_energy_key",
+                          value, sizeof(value)) >= 0) {
+        unsigned int energy = 0;
+        if (!adev->mic_muted && adev->mixer) {
+            struct mixer_ctl *ctl = mixer_get_ctl_by_name(adev->mixer, "VoiceTrackInfo");
+            if (ctl)
+                energy = (unsigned int)mixer_ctl_get_value(ctl, 0);
+            else
+                ALOGE("%s: Failed to get VoiceTrackInfo", __func__);
+        }
+        str_parms_add_int(reply, "left", (int)(energy >> 16));
+        str_parms_add_int(reply, "right", (int)(energy & 0xffff));
+    }
 }
 
 static int sec_get_active_tty_mode(struct audio_device *adev)
@@ -1795,6 +1815,31 @@ int sec_set_parameters(struct audio_device *adev, struct str_parms *parms)
         str_parms_del(parms, "l_stream_music_active");
     }
 
+    if (str_parms_get_str(parms, "g_record_tx_inversion", value, sizeof(value)) >= 0) {
+        sdev->record_tx_inversion = (strcmp(value, "true") == 0);
+    }
+
+    if (str_parms_get_int(parms, "g_record_beamforming_mode", &val) >= 0) {
+        if (val >= 0 && val <= 3)
+            sdev->beamforming_mode = val;
+        else
+            sdev->beamforming_mode = -1;
+        ALOGD("%s: beamforming_mode = %d", __func__, sdev->beamforming_mode);
+    }
+
+    if (str_parms_get_str(parms, "l_multi_mic_key", value, sizeof(value)) >= 0) {
+        if (str_parms_get_int(parms, "mode", &val) >= 0) {
+            bool multi = (val == 2);
+            if (sdev->multidevice_rec != multi) {
+                ALOGI("%s: multidevice_rec changed (%d -> %d)", __func__,
+                      sdev->multidevice_rec, multi);
+                sdev->multidevice_rec = multi;
+            }
+            str_parms_del(parms, "mode");
+        }
+        str_parms_del(parms, "l_multi_mic_key");
+    }
+
     return 0;
 }
 
@@ -1993,4 +2038,42 @@ void sec_offload_effect_reset(struct audio_device *adev)
 
     adev->sec_adev->offload_effect_active = false;
     adev->sec_adev->offload_vsp_param = SEC_OFFLOAD_VSP_DEFAULT;
+}
+
+bool sec_is_in_call_rec_source(audio_source_t source)
+{
+    return source == AUDIO_SOURCE_VOICE_UPLINK ||
+           source == AUDIO_SOURCE_VOICE_DOWNLINK ||
+           source == AUDIO_SOURCE_VOICE_CALL;
+}
+
+bool sec_is_in_call_rec_stream(const struct stream_in *in)
+{
+    if (!in)
+        return false;
+
+    return sec_is_in_call_rec_source((audio_source_t)in->source);
+}
+
+bool sec_is_fast_capture(const struct stream_in *in)
+{
+    if (!in)
+        return false;
+
+    return in->sample_rate == 48000 && (in->flags & AUDIO_INPUT_FLAG_FAST) != 0;
+}
+
+int sec_route_input_stream(struct stream_in *in, audio_source_t new_source)
+{
+    if (!in || !in->sec_in)
+        return 0;
+
+    if ((audio_source_t)in->source != new_source &&
+        sec_is_in_call_rec_source(new_source) &&
+        !in->standby) {
+        ALOGI("%s: pcm_reconfig = true to update call_rec", __func__);
+        in->sec_in->pcm_reconfig = true;
+    }
+
+    return 0;
 }

@@ -74,6 +74,11 @@ struct sec_audio_device {
     bool stream_music_active;
     int offload_vsp_param;
     int offload_lrsm[2]; /* [0]: to_mono, [1]: balance - 50 */
+
+    /* Recording state */
+    bool record_tx_inversion;
+    int beamforming_mode;
+    bool multidevice_rec;
 };
 
 struct sec_stream_out {
@@ -160,6 +165,11 @@ void sec_offload_effect_update(struct audio_device *adev, unsigned int mask);
 void sec_offload_effect_start(struct audio_device *adev);
 void sec_offload_effect_stop(struct audio_device *adev);
 void sec_offload_effect_reset(struct audio_device *adev);
+
+bool sec_is_in_call_rec_source(audio_source_t source);
+bool sec_is_in_call_rec_stream(const struct stream_in *in);
+bool sec_is_fast_capture(const struct stream_in *in);
+int sec_route_input_stream(struct stream_in *in, audio_source_t new_source);
 
 #else
 
@@ -263,6 +273,11 @@ static inline void sec_offload_effect_update(struct audio_device *adev __unused,
 static inline void sec_offload_effect_start(struct audio_device *adev __unused) {}
 static inline void sec_offload_effect_stop(struct audio_device *adev __unused) {}
 static inline void sec_offload_effect_reset(struct audio_device *adev __unused) {}
+static inline bool sec_is_in_call_rec_source(audio_source_t source __unused) { return false; }
+static inline bool sec_is_in_call_rec_stream(const struct stream_in *in __unused) { return false; }
+static inline bool sec_is_fast_capture(const struct stream_in *in __unused) { return false; }
+static inline int sec_route_input_stream(struct stream_in *in __unused,
+                                         audio_source_t new_source __unused) { return 0; }
 
 #endif /* SEC_AUDIO_ENABLED */
 

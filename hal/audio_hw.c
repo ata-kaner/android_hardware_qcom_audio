@@ -6996,6 +6996,7 @@ int route_input_stream(struct stream_in *in,
 
     /* no audio source uses val == 0 */
     if ((in->source != source) && (source != AUDIO_SOURCE_DEFAULT)) {
+        sec_route_input_stream(in, source);
         in->source = source;
         if ((in->source == AUDIO_SOURCE_VOICE_COMMUNICATION) &&
             (in->dev->mode == AUDIO_MODE_IN_COMMUNICATION) &&
@@ -9590,7 +9591,8 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     if (config->sample_rate == LOW_LATENCY_CAPTURE_SAMPLE_RATE &&
             (flags & AUDIO_INPUT_FLAG_TIMESTAMP) == 0 &&
             (flags & AUDIO_INPUT_FLAG_COMPRESS) == 0 &&
-            (flags & AUDIO_INPUT_FLAG_FAST) != 0) {
+            (flags & AUDIO_INPUT_FLAG_FAST) != 0 &&
+            !(voice_is_in_call(adev) && sec_is_in_call_rec_source(source))) {
         is_low_latency = true;
 #if LOW_LATENCY_CAPTURE_USE_CASE
         in->usecase = USECASE_AUDIO_RECORD_LOW_LATENCY;
