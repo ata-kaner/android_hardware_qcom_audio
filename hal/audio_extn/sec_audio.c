@@ -86,6 +86,28 @@ static struct pcm_config pcm_config_suhqa = {
     .avail_min = 0,
 };
 
+static struct pcm_config pcm_config_primary = {
+    .channels = 2,
+    .rate = 48000,
+    .period_size = 960,
+    .period_count = 4,
+    .format = PCM_FORMAT_S16_LE,
+    .start_threshold = 240,
+    .stop_threshold = INT_MAX,
+    .avail_min = 0,
+};
+
+static struct pcm_config pcm_config_call_fwd = {
+    .channels = 2,
+    .rate = 48000,
+    .period_size = 320,
+    .period_count = 2,
+    .format = PCM_FORMAT_S16_LE,
+    .start_threshold = 80,
+    .stop_threshold = INT_MAX,
+    .avail_min = 0,
+};
+
 struct audio_device *sec_get_audio_device_instance(void)
 {
     return g_sec_adev_inst;
@@ -1060,6 +1082,11 @@ void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
     if (str_parms_get_str(query, "l_call_nc_booster_enable", value, sizeof(value)) >= 0) {
         str_parms_add_int(reply, "l_call_nc_booster_enable", sdev->nc_booster_mode);
     }
+
+    if (str_parms_get_str(query, "g_call_forwarding_enable", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "g_call_forwarding_enable",
+                          sdev->call_forwarding ? "true" : "false");
+    }
 }
 
 static int sec_get_active_tty_mode(struct audio_device *adev)
@@ -1903,6 +1930,14 @@ int sec_set_parameters(struct audio_device *adev, struct str_parms *parms)
         str_parms_del(parms, "l_call_nc_booster_enable");
     }
 
+    if (str_parms_get_str(parms, "g_call_forwarding_enable", value, sizeof(value)) >= 0) {
+        bool enable = (strcmp(value, "true") == 0);
+        if (sdev->call_forwarding != enable) {
+            sdev->call_forwarding = enable;
+            sec_set_call_forwarding(adev, enable);
+        }
+    }
+
     return 0;
 }
 
@@ -2245,4 +2280,60 @@ int sec_set_voip_effect_videocall(struct audio_device *adev)
 
     ALOGD("%s: effect_type = %d", __func__, effect_type);
     return sec_set_mixer_value_int(adev, "Voice Isolation Mode", effect_type);
+}
+
+bool sec_is_call_forwarding(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return false;
+
+    return adev->sec_adev->call_forwarding;
+}
+
+void sec_set_call_forwarding(struct audio_device *adev, bool enable)
+{
+    struct sec_audio_device *sdev;
+    struct listnode *node;
+    struct audio_usecase *uc;
+    char mixer_ctl[128] = {0};
+    const char *incall_music_name;
+
+    if (!adev || !adev->sec_adev)
+        return;
+
+    sdev = adev->sec_adev;
+    ALOGI("%s: set (%d)", __func__, enable);
+
+    if (enable && !voice_is_call_state_active(adev)) {
+        ALOGW("%s: call is not active, skip enabling", __func__);
+        return;
+    }
+
+    if (!adev->primary_output || !adev->primary_output->sec_out) {
+        ALOGW("%s: primary output is null", __func__);
+        return;
+    }
+
+    adev->primary_output->sec_out->pcm_reconfig = true;
+    incall_music_name = (sdev->cur_modem == 1) ? "Incall_Music_2" : "Incall_Music";
+    snprintf(mixer_ctl, sizeof(mixer_ctl), "%s Audio Mixer MultiMedia11", incall_music_name);
+
+    if (!enable) {
+        adev->primary_output->config = pcm_config_primary;
+        sec_set_mixer_value_int(adev, "MultiMedia1 Mixer VOC_REC_DL", 0);
+        sec_set_mixer_value_int(adev, mixer_ctl, 0);
+        list_for_each(node, &adev->usecase_list) {
+            uc = node_to_item(node, struct audio_usecase, list);
+            select_devices(adev, uc->id);
+        }
+        return;
+    }
+
+    adev->primary_output->config = pcm_config_call_fwd;
+    list_for_each(node, &adev->usecase_list) {
+        uc = node_to_item(node, struct audio_usecase, list);
+        select_devices(adev, uc->id);
+    }
+    sec_set_mixer_value_int(adev, "MultiMedia1 Mixer VOC_REC_DL", 1);
+    sec_set_mixer_value_int(adev, mixer_ctl, 1);
 }

@@ -85,6 +85,7 @@ struct sec_audio_device {
     int dha_data[14];
     int mic_input_control_mode;
     int nc_booster_mode;
+    bool call_forwarding;
 };
 
 struct sec_stream_out {
@@ -181,6 +182,9 @@ void sec_voice_set_dha_data(struct audio_device *adev, const char *param_str, in
 int sec_platform_set_speaker_sensor(struct audio_device *adev, int state);
 void sec_set_dsp_aec_effect(struct audio_device *adev, struct stream_in *in);
 int sec_set_voip_effect_videocall(struct audio_device *adev);
+
+bool sec_is_call_forwarding(struct audio_device *adev);
+void sec_set_call_forwarding(struct audio_device *adev, bool enable);
 
 #else
 
@@ -300,6 +304,9 @@ static inline int sec_set_voip_effect_videocall(struct audio_device *adev __unus
 {
     return 0;
 }
+static inline bool sec_is_call_forwarding(struct audio_device *adev __unused) { return false; }
+static inline void sec_set_call_forwarding(struct audio_device *adev __unused,
+                                           bool enable __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

@@ -58,6 +58,9 @@ bool sec_dsm_spkr_prot_is_supported(struct audio_device *adev)
     if (!adev || !adev->sec_adev)
         return false;
 
+    if (sec_is_call_forwarding(adev))
+        return false;
+
     return true;
 }
 
