@@ -387,14 +387,23 @@ const char * const use_case_table[AUDIO_USECASE_MAX] = {
     [USECASE_AUDIO_HFP_SCO_DOWNLINK] = "hfp-sco-downlink",
     [USECASE_AUDIO_HFP_SCO_WB_DOWNLINK] = "hfp-sco-wb-downlink",
 
+#ifdef SEC_AUDIO_ENABLED
+    [USECASE_VOICE_CALL] = "voicemmode1-call",
+    [USECASE_VOICE2_CALL] = "voicemmode2-call",
+#else
     [USECASE_VOICE_CALL] = "voice-call",
     [USECASE_VOICE2_CALL] = "voice2-call",
+#endif
     [USECASE_VOLTE_CALL] = "volte-call",
     [USECASE_QCHAT_CALL] = "qchat-call",
     [USECASE_VOWLAN_CALL] = "vowlan-call",
     [USECASE_VOICEMMODE1_CALL] = "voicemmode1-call",
     [USECASE_VOICEMMODE2_CALL] = "voicemmode2-call",
+#ifdef SEC_AUDIO_ENABLED
+    [USECASE_COMPRESS_VOIP_CALL] = "voip-call",
+#else
     [USECASE_COMPRESS_VOIP_CALL] = "compress-voip-call",
+#endif
     [USECASE_INCALL_REC_UPLINK] = "incall-rec-uplink",
     [USECASE_INCALL_REC_DOWNLINK] = "incall-rec-downlink",
     [USECASE_INCALL_REC_UPLINK_AND_DOWNLINK] = "incall-rec-uplink-and-downlink",
