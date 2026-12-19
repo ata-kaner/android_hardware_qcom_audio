@@ -142,6 +142,7 @@ static int32_t fm_stop(struct audio_device *adev)
         pcm_close(fmmod.fm_pcm_tx);
         fmmod.fm_pcm_tx = NULL;
     }
+    sec_set_fm_soundbooster_vol(adev, 0.0f);
 
     uc_info = get_usecase_from_list(adev, USECASE_AUDIO_PLAYBACK_FM);
     if (uc_info == NULL) {
@@ -248,6 +249,8 @@ static int32_t fm_start(struct audio_device *adev, audio_devices_t outputDevices
     pcm_start(fmmod.fm_pcm_tx);
 
     fmmod.fm_device = get_device_types(&fm_out->device_list);
+    if (fmmod.fm_device == AUDIO_DEVICE_OUT_SPEAKER)
+        sec_set_fm_soundbooster_vol(adev, fmmod.fm_volume);
 
     ALOGD("%s: exit: status(%d)", __func__, ret);
     return 0;

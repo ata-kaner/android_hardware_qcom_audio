@@ -392,6 +392,13 @@ void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms)
         pthread_mutex_unlock(&adev->lock);
     }
 
+    if (str_parms_get_int(parms, "g_hw_display_rotation", &val) >= 0) {
+        pthread_mutex_lock(&adev->lock);
+        sec_update_soundbooster_rotation_info(adev, val);
+        sec_set_soundbooster_rotation(out);
+        pthread_mutex_unlock(&adev->lock);
+    }
+
     if (str_parms_get_int(parms, "l_uhq_external_support_samplerate", &val) >= 0 && val > 0) {
         pthread_mutex_lock(&adev->lock);
         adev->sec_adev->ext_samplerate = (unsigned int)val;
@@ -977,6 +984,10 @@ void sec_get_parameters(struct audio_device *adev, struct str_parms *query,
     if (str_parms_get_str(query, "l_call_voip_extra_volume_enable", value, sizeof(value)) >= 0) {
         str_parms_add_str(reply, "l_call_voip_extra_volume_enable",
                           sdev->voip_extra_volume ? "true" : "false");
+    }
+
+    if (str_parms_get_str(query, "l_effect_soundbooster_dsp_support", value, sizeof(value)) >= 0) {
+        str_parms_add_str(reply, "l_effect_soundbooster_dsp_support", "true");
     }
 }
 
@@ -1722,5 +1733,142 @@ int sec_set_parameters(struct audio_device *adev, struct str_parms *parms)
         }
     }
 
+    if (str_parms_get_int(parms, "g_hw_display_rotation", &val) >= 0) {
+        sec_update_soundbooster_rotation_info(adev, val);
+        if (adev->primary_output)
+            sec_set_soundbooster_rotation(adev->primary_output);
+    }
+
+    if (str_parms_get_int(parms, "l_hw_flat_motion_state", &val) >= 0) {
+        sdev->sb_flatmotion = val;
+        sec_set_soundbooster_flatmotion(adev);
+    }
+
     return 0;
+}
+
+void sec_set_sb_parameter(struct audio_device *adev, int mode, bool force)
+{
+    struct sec_audio_device *sdev;
+
+    if (!adev || !adev->sec_adev)
+        return;
+
+    sdev = adev->sec_adev;
+    if (!force && sdev->sb_mode == mode)
+        return;
+
+    if (mode != 0 && sdev->sb_mode != 0)
+        sec_set_mixer_value_int(adev, "SB enable", 0);
+
+    sec_set_mixer_value_int(adev, "SB enable", mode);
+    sdev->sb_mode = mode;
+    ALOGD("%s: SB enable force:%d set %d", __func__, force, mode);
+}
+
+void sec_update_soundbooster_rotation_info(struct audio_device *adev, int rotation)
+{
+    int mapped;
+
+    if (!adev || !adev->sec_adev)
+        return;
+
+    if (rotation == 3)
+        mapped = 1;
+    else if (rotation == 1)
+        mapped = 3;
+    else
+        mapped = rotation;
+
+    adev->sec_adev->sb_rotation[1] = mapped;
+    ALOGD("%s: %d", __func__, mapped);
+}
+
+void sec_set_soundbooster_rotation(struct stream_out *out)
+{
+    struct audio_device *adev;
+    struct sec_audio_device *sdev;
+    struct mixer_ctl *ctl;
+    bool spk_active = false;
+    int slot;
+
+    if (!out || !out->dev || !out->dev->sec_adev)
+        return;
+
+    adev = out->dev;
+    sdev = adev->sec_adev;
+
+    if (out->usecase == USECASE_AUDIO_PLAYBACK_DEEP_BUFFER ||
+        out->usecase == USECASE_AUDIO_PLAYBACK_LOW_LATENCY ||
+        out->usecase == USECASE_AUDIO_PLAYBACK_OFFLOAD) {
+        spk_active = compare_device_type(&out->device_list, AUDIO_DEVICE_OUT_SPEAKER);
+    }
+
+    if (!spk_active && out->usecase == USECASE_AUDIO_PLAYBACK_PRIMARY &&
+        !sdev->upper_spk_amp_muted) {
+        spk_active = (get_device_types(&out->device_list) & AUDIO_DEVICE_OUT_SPEAKER) != 0;
+    }
+
+    if (!spk_active)
+        return;
+
+    switch (out->usecase) {
+    case USECASE_AUDIO_PLAYBACK_DEEP_BUFFER:
+    case USECASE_AUDIO_PLAYBACK_OFFLOAD:
+        slot = 0;
+        break;
+    case USECASE_AUDIO_PLAYBACK_LOW_LATENCY:
+        slot = 1;
+        break;
+    case USECASE_AUDIO_PLAYBACK_PRIMARY:
+        slot = 2;
+        break;
+    default:
+        slot = sdev->sb_rotation[0];
+        break;
+    }
+
+    sdev->sb_rotation[0] = slot;
+    ALOGD("%s: SB rotation set %d, %d", __func__, sdev->sb_rotation[0], sdev->sb_rotation[1]);
+
+    ctl = mixer_get_ctl_by_name(adev->mixer, "SB rotation");
+    if (ctl)
+        mixer_ctl_set_array(ctl, sdev->sb_rotation, 2);
+}
+
+void sec_set_soundbooster_volume(struct stream_out *out)
+{
+    int sb_vol;
+
+    if (!out || !out->dev)
+        return;
+
+    if (out->usecase != USECASE_AUDIO_PLAYBACK_DEEP_BUFFER ||
+        !compare_device_type(&out->device_list, AUDIO_DEVICE_OUT_SPEAKER))
+        return;
+
+    sb_vol = (int)(out->volume_l * 15.0f * 540.0f);
+    ALOGD("%s: SB RX Volume set %d", __func__, sb_vol);
+    sec_set_mixer_value_int(out->dev, "SB RX Volume", sb_vol);
+}
+
+void sec_set_soundbooster_flatmotion(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return;
+
+    ALOGD("%s: SB flatmotion set %d", __func__, adev->sec_adev->sb_flatmotion);
+    sec_set_mixer_value_int(adev, "SB flatmotion", adev->sec_adev->sb_flatmotion);
+}
+
+void sec_set_fm_soundbooster_vol(struct audio_device *adev, float vol)
+{
+    int sb_vol;
+
+    if (!adev)
+        return;
+
+    sb_vol = (int)(vol * 15.0f * 540.0f);
+    ALOGD("%s: SB FM RX Volume set %d", __func__, sb_vol);
+    sec_set_mixer_value_int(adev, "SB FM RX Volume", sb_vol);
 }

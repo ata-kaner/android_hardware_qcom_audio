@@ -60,6 +60,11 @@ struct sec_audio_device {
     unsigned int ext_samplerate;
     int upscaler_mode;
     bool need_update_upscaler;
+
+    /* SoundBooster DSP state */
+    int sb_mode;
+    int sb_rotation[2]; /* [0]: stream_slot, [1]: rotation */
+    int sb_flatmotion;
 };
 
 struct sec_stream_out {
@@ -134,6 +139,13 @@ void sec_handle_uhq_configuration(struct stream_out *out, int format);
 void sec_update_uhq_output_stream(struct stream_out *out, int uhq_flag);
 void sec_check_and_set_uhq_output_cfg(struct stream_out *out, int uhq_flag);
 void sec_apply_upscaler_mixer(struct audio_device *adev, bool is_offload);
+
+void sec_set_sb_parameter(struct audio_device *adev, int mode, bool force);
+void sec_update_soundbooster_rotation_info(struct audio_device *adev, int rotation);
+void sec_set_soundbooster_rotation(struct stream_out *out);
+void sec_set_soundbooster_volume(struct stream_out *out);
+void sec_set_soundbooster_flatmotion(struct audio_device *adev);
+void sec_set_fm_soundbooster_vol(struct audio_device *adev, float vol);
 
 #else
 
@@ -223,6 +235,15 @@ static inline bool sec_get_need_update_upscaler(struct audio_device *adev __unus
 }
 static inline void sec_apply_upscaler_mixer(struct audio_device *adev __unused,
                                             bool is_offload __unused) {}
+static inline void sec_set_sb_parameter(struct audio_device *adev __unused,
+                                        int mode __unused, bool force __unused) {}
+static inline void sec_update_soundbooster_rotation_info(struct audio_device *adev __unused,
+                                                         int rotation __unused) {}
+static inline void sec_set_soundbooster_rotation(struct stream_out *out __unused) {}
+static inline void sec_set_soundbooster_volume(struct stream_out *out __unused) {}
+static inline void sec_set_soundbooster_flatmotion(struct audio_device *adev __unused) {}
+static inline void sec_set_fm_soundbooster_vol(struct audio_device *adev __unused,
+                                               float vol __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

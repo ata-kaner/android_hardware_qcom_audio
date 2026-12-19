@@ -1269,6 +1269,8 @@ int enable_audio_route(struct audio_device *adev,
     ret = audio_route_apply_and_update_path(adev->audio_route, mixer_path);
     sec_set_speaker_mute_control(adev, platform_get_snd_device_name(snd_device),
                                  usecase->type, false);
+    if (usecase->type == PCM_PLAYBACK && usecase->stream.out)
+        sec_set_soundbooster_volume(usecase->stream.out);
     if (!ret && usecase->id == USECASE_AUDIO_PLAYBACK_FM) {
         struct str_parms *parms = str_parms_create_str("fm_restore_volume=1");
         if (parms) {
@@ -5711,6 +5713,7 @@ static int out_set_volume(struct audio_stream_out *stream, float left,
 
         out->volume_l = left;
         out->volume_r = right;
+        sec_set_soundbooster_volume(out);
         pthread_mutex_unlock(&out->latch_lock);
         return ret;
     } else if (audio_extn_auto_hal_is_bus_device_usecase(out->usecase)) {
@@ -5976,6 +5979,9 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer,
             last_known_cal_step = -1;
         }
         sec_apply_upscaler_mixer(adev, is_offload_usecase(out->usecase));
+        sec_set_soundbooster_rotation(out);
+        sec_set_soundbooster_volume(out);
+        sec_set_soundbooster_flatmotion(adev);
         pthread_mutex_unlock(&adev->lock);
 
         if ((out->is_iec61937_info_available == true) &&
@@ -8927,6 +8933,9 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
                 (adev->camera_orientation & ~CAMERA_ROTATION_MASK) | camera_rotation;
             if (!audio_extn_is_maxx_audio_enabled())
                 platform_check_and_set_swap_lr_channels(adev, reverse_speakers);
+            sec_update_soundbooster_rotation_info(adev, val / 90);
+            if (adev->primary_output)
+                sec_set_soundbooster_rotation(adev->primary_output);
         }
     }
 
