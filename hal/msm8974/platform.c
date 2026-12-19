@@ -3437,6 +3437,12 @@ void *platform_init(struct audio_device *adev)
         platform_info_init(platform_info_file, my_data, PLATFORM);
     }
 
+#ifdef SEC_AUDIO_ENABLED
+    if (access("/vendor/etc/audio_platform_info_diff.xml", R_OK) == 0) {
+        platform_info_init("/vendor/etc/audio_platform_info_diff.xml", my_data, PLATFORM);
+    }
+#endif
+
     // acquire perf lock to reduce the time for audio route init
     audio_extn_perf_lock_acquire(&adev->perf_lock_handle, 0,
                                  adev->perf_lock_opts,
