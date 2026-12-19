@@ -17,6 +17,7 @@
 #define LOG_TAG "audio_hw_sec"
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -25,6 +26,8 @@
 #include "audio_hw.h"
 #include "platform.h"
 #include "platform_api.h"
+#include "voice.h"
+#include "voice_extn.h"
 #include "sec_audio.h"
 
 static struct audio_device *g_sec_adev_inst = NULL;
@@ -223,4 +226,119 @@ void sec_process_fm_pcm_id(const char **attr)
 
     id = atoi(attr[5]);
     sec_platform_set_snd_device_fm_pcm_id(snd_device, type, id);
+}
+
+void sec_add_path_name_by_device(struct audio_device *adev __unused,
+                                 char *device_name, size_t max_len)
+{
+    char *spk_pos;
+    char prefix[DEVICE_NAME_MAX_SIZE] = {0};
+    char rebuilt[DEVICE_NAME_MAX_SIZE] = {0};
+    size_t prefix_len;
+
+    if (!device_name || max_len == 0)
+        return;
+
+    if (strstr(device_name, "loopback") != NULL)
+        return;
+
+    if (strstr(device_name, "dual-speaker") != NULL)
+        return;
+
+    spk_pos = strstr(device_name, "speaker");
+    if (!spk_pos)
+        return;
+
+    prefix_len = (size_t)(spk_pos - device_name);
+    if (prefix_len >= sizeof(prefix))
+        return;
+
+    memcpy(prefix, device_name, prefix_len);
+    prefix[prefix_len] = '\0';
+
+    snprintf(rebuilt, sizeof(rebuilt), "%sdual-%s", prefix, spk_pos);
+    strlcpy(device_name, rebuilt, max_len);
+}
+
+void sec_set_speaker_amp_control(struct audio_device *adev)
+{
+    struct sec_audio_device *sdev;
+    bool mute_upper = false;
+
+    if (!adev || !adev->sec_adev || !adev->audio_route)
+        return;
+
+    sdev = adev->sec_adev;
+
+    if ((!adev->primary_output ||
+         !compare_device_type(&adev->primary_output->device_list, AUDIO_DEVICE_OUT_EARPIECE)) &&
+        (adev->out_device & AUDIO_DEVICE_OUT_SPEAKER)) {
+        mute_upper = !sdev->dual_spk_left_power_enabled;
+    }
+
+    if (sdev->upper_spk_amp_muted != mute_upper) {
+        ALOGD("%s: %s upper-spk-amp-mute", __func__,
+              mute_upper ? "enabling" : "disabling");
+        if (mute_upper)
+            audio_route_apply_and_update_path(adev->audio_route, "upper-spk-amp-mute");
+        else
+            audio_route_reset_and_update_path(adev->audio_route, "upper-spk-amp-mute");
+        sdev->upper_spk_amp_muted = mute_upper;
+    }
+}
+
+void sec_set_speaker_mute_control(struct audio_device *adev, const char *device_name,
+                                  int uc_type, bool mute)
+{
+    struct sec_audio_device *sdev;
+    bool active = false;
+
+    if (!adev || !adev->sec_adev || !adev->audio_route || !device_name)
+        return;
+
+    sdev = adev->sec_adev;
+
+    if (uc_type == VOIP_CALL) {
+        active = voice_extn_compress_voip_is_started(adev);
+    } else if (uc_type == VOICE_CALL) {
+        active = voice_is_call_state_active(adev);
+    } else {
+        return;
+    }
+
+    if (!active)
+        return;
+
+    if (mute) {
+        if (strstr(device_name, "speaker") != NULL && !sdev->spk_amp_muted) {
+            audio_route_apply_and_update_path(adev->audio_route, "amp-mute");
+            sdev->spk_amp_muted = true;
+            ALOGD("%s: amp-mute enable", __func__);
+        }
+    } else {
+        if (sdev->spk_amp_muted) {
+            audio_route_reset_and_update_path(adev->audio_route, "amp-mute");
+            sdev->spk_amp_muted = false;
+            ALOGD("%s: amp-mute disable", __func__);
+        }
+    }
+}
+
+void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms)
+{
+    struct audio_device *adev;
+    char value[32] = {0};
+
+    if (!out || !out->dev || !out->dev->sec_adev || !parms)
+        return;
+
+    adev = out->dev;
+
+    if (str_parms_get_str(parms, "l_dual_speaker_amp_left_power_enable",
+                          value, sizeof(value)) >= 0) {
+        pthread_mutex_lock(&adev->lock);
+        adev->sec_adev->dual_spk_left_power_enabled = (strcmp(value, "true") == 0);
+        sec_set_speaker_amp_control(adev);
+        pthread_mutex_unlock(&adev->lock);
+    }
 }

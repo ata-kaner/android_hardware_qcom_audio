@@ -1265,6 +1265,8 @@ int enable_audio_route(struct audio_device *adev,
     platform_add_backend_name(mixer_path, snd_device, usecase);
     ALOGD("%s: apply mixer and update path: %s", __func__, mixer_path);
     ret = audio_route_apply_and_update_path(adev->audio_route, mixer_path);
+    sec_set_speaker_mute_control(adev, platform_get_snd_device_name(snd_device),
+                                 usecase->type, false);
     if (!ret && usecase->id == USECASE_AUDIO_PLAYBACK_FM) {
         struct str_parms *parms = str_parms_create_str("fm_restore_volume=1");
         if (parms) {
@@ -1321,6 +1323,8 @@ int disable_audio_route(struct audio_device *adev,
             >= sizeof(mixer_path), "%s: truncation on mixer path", __func__);
     // this also appends to mixer_path
     platform_add_backend_name(mixer_path, snd_device, usecase);
+    sec_set_speaker_mute_control(adev, platform_get_snd_device_name(snd_device),
+                                 usecase->type, true);
     ALOGD("%s: reset and update mixer path: %s", __func__, mixer_path);
     audio_route_reset_and_update_path(adev->audio_route, mixer_path);
     if (usecase->type == PCM_CAPTURE) {
@@ -1390,6 +1394,8 @@ int enable_snd_device(struct audio_device *adev,
 
     if (audio_extn_spkr_prot_is_enabled())
          audio_extn_spkr_prot_calib_cancel(adev);
+
+    sec_add_path_name_by_device(adev, device_name, sizeof(device_name));
 
     audio_extn_dsm_feedback_enable(adev, snd_device, true);
     amplifier_enable_devices(snd_device, true);
@@ -1530,6 +1536,7 @@ int disable_snd_device(struct audio_device *adev,
 
 
     if (adev->snd_dev_ref_cnt[snd_device] == 0) {
+        sec_add_path_name_by_device(adev, device_name, sizeof(device_name));
         ALOGD("%s: snd_device(%d: %s)", __func__, snd_device, device_name);
 
         audio_extn_dsm_feedback_enable(adev, snd_device, false);
@@ -3021,6 +3028,7 @@ int select_devices(struct audio_device *adev, audio_usecase_t uc_id)
         }
     }
     enable_audio_route(adev, usecase);
+    sec_set_speaker_amp_control(adev);
 
     if (uc_id == USECASE_AUDIO_PLAYBACK_VOIP) {
         struct stream_in *voip_in = get_voice_communication_input(adev);
@@ -5164,6 +5172,7 @@ static int out_set_parameters(struct audio_stream *stream, const char *kvpairs)
     }
 
     //end suspend, resume handling block
+    sec_out_set_parameters(out, parms);
     str_parms_destroy(parms);
 error:
     ALOGV("%s: exit: code(%d)", __func__, ret);

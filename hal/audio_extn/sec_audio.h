@@ -56,6 +56,12 @@ void sec_process_fm_pcm_id(const char **attr);
 int sec_platform_set_snd_device_fm_pcm_id(snd_device_t snd_device, int type, int pcm_id);
 int sec_platform_get_fm_pcm_device_id(struct audio_device *adev, snd_device_t snd_device, int type);
 
+void sec_add_path_name_by_device(struct audio_device *adev, char *device_name, size_t max_len);
+void sec_set_speaker_amp_control(struct audio_device *adev);
+void sec_set_speaker_mute_control(struct audio_device *adev, const char *device_name,
+                                  int uc_type, bool mute);
+void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms);
+
 #else
 
 static inline int sec_adev_open(struct audio_device *adev __unused) { return 0; }
@@ -70,6 +76,16 @@ static inline int sec_platform_get_fm_pcm_device_id(struct audio_device *adev __
 {
     return -1;
 }
+static inline void sec_add_path_name_by_device(struct audio_device *adev __unused,
+                                               char *device_name __unused,
+                                               size_t max_len __unused) {}
+static inline void sec_set_speaker_amp_control(struct audio_device *adev __unused) {}
+static inline void sec_set_speaker_mute_control(struct audio_device *adev __unused,
+                                                const char *device_name __unused,
+                                                int uc_type __unused,
+                                                bool mute __unused) {}
+static inline void sec_out_set_parameters(struct stream_out *out __unused,
+                                          struct str_parms *parms __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 
