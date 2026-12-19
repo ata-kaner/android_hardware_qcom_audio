@@ -86,7 +86,7 @@ static struct pcm_config pcm_config_suhqa = {
     .avail_min = 0,
 };
 
-static struct pcm_config pcm_config_primary = {
+struct pcm_config pcm_config_primary = {
     .channels = 2,
     .rate = 48000,
     .period_size = 960,

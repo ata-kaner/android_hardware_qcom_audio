@@ -9858,6 +9858,9 @@ int64_t platform_render_latency(struct stream_out *out)
         return delay;
     switch (out->usecase) {
         case USECASE_AUDIO_PLAYBACK_DEEP_BUFFER:
+#ifdef SEC_AUDIO_ENABLED
+        case USECASE_AUDIO_PLAYBACK_PRIMARY:
+#endif
         case USECASE_AUDIO_PLAYBACK_MEDIA:
         case USECASE_AUDIO_PLAYBACK_NAV_GUIDANCE:
         case USECASE_AUDIO_PLAYBACK_REAR_SEAT:
@@ -9951,6 +9954,9 @@ bool platform_sound_trigger_usecase_needs_event(audio_usecase_t uc_id)
     switch(uc_id){
     /* concurrent playback usecases needs event */
     case USECASE_AUDIO_PLAYBACK_DEEP_BUFFER:
+#ifdef SEC_AUDIO_ENABLED
+    case USECASE_AUDIO_PLAYBACK_PRIMARY:
+#endif
     case USECASE_AUDIO_PLAYBACK_MULTI_CH:
     case USECASE_AUDIO_PLAYBACK_OFFLOAD:
     case USECASE_AUDIO_PLAYBACK_OFFLOAD2:

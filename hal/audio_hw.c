@@ -121,11 +121,18 @@
 #define PROXY_OPEN_RETRY_COUNT           100
 #define PROXY_OPEN_WAIT_TIME             20
 
+#ifdef SEC_AUDIO_ENABLED
+#define GET_USECASE_AUDIO_PLAYBACK_PRIMARY(db) \
+         ((void)(db), USECASE_AUDIO_PLAYBACK_PRIMARY)
+#define GET_PCM_CONFIG_AUDIO_PLAYBACK_PRIMARY(db) \
+         ((void)(db), pcm_config_primary)
+#else
 #define GET_USECASE_AUDIO_PLAYBACK_PRIMARY(db) \
          (db)? USECASE_AUDIO_PLAYBACK_DEEP_BUFFER : \
                USECASE_AUDIO_PLAYBACK_LOW_LATENCY
 #define GET_PCM_CONFIG_AUDIO_PLAYBACK_PRIMARY(db) \
          (db)? pcm_config_deep_buffer : pcm_config_low_latency
+#endif
 
 #define ULL_PERIOD_SIZE (DEFAULT_OUTPUT_SAMPLING_RATE/1000)
 #define DEFAULT_VOIP_BUF_DURATION_MS 20
@@ -4118,6 +4125,9 @@ int start_output_stream(struct stream_out *out)
         if (out->usecase == USECASE_AUDIO_PLAYBACK_VOIP)
             out_set_voip_volume(&out->stream, out->volume_l, out->volume_r);
         else if ((out->usecase == USECASE_AUDIO_PLAYBACK_LOW_LATENCY || out->usecase == USECASE_AUDIO_PLAYBACK_DEEP_BUFFER ||
+#ifdef SEC_AUDIO_ENABLED
+                  out->usecase == USECASE_AUDIO_PLAYBACK_PRIMARY ||
+#endif
                   out->usecase == USECASE_AUDIO_PLAYBACK_ULL) && (out->apply_volume)) {
                  out_set_pcm_volume(&out->stream, out->volume_l, out->volume_r);
                  out->apply_volume = false;
@@ -5707,6 +5717,9 @@ static int out_set_volume(struct audio_stream_out *stream, float left,
         return ret;
     } else if (out->usecase == USECASE_AUDIO_PLAYBACK_LOW_LATENCY ||
                out->usecase == USECASE_AUDIO_PLAYBACK_DEEP_BUFFER ||
+#ifdef SEC_AUDIO_ENABLED
+               out->usecase == USECASE_AUDIO_PLAYBACK_PRIMARY ||
+#endif
                out->usecase == USECASE_AUDIO_PLAYBACK_ULL) {
         pthread_mutex_lock(&out->latch_lock);
         /* Volume control for pcm playback */

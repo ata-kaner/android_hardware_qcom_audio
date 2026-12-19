@@ -28,6 +28,7 @@ struct stream_out;
 struct stream_in;
 struct audio_usecase;
 struct pcm;
+struct pcm_config;
 struct mixer;
 
 #ifdef SEC_AUDIO_ENABLED
@@ -98,6 +99,8 @@ struct sec_stream_out {
 struct sec_stream_in {
     bool pcm_reconfig;
 };
+
+extern struct pcm_config pcm_config_primary;
 
 int sec_adev_open(struct audio_device *adev);
 void sec_adev_close(struct audio_device *adev);
