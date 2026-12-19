@@ -55,10 +55,18 @@ struct sec_audio_device {
     bool ringbacktone;
     int voice_device_info;
     bool bt_offload;
+
+    /* UHQ / Upscaler state */
+    unsigned int ext_samplerate;
+    int upscaler_mode;
+    bool need_update_upscaler;
 };
 
 struct sec_stream_out {
     bool initialized;
+    bool pcm_reconfig;
+    bool wide_res_enabled;
+    int uhq_flag;
 };
 
 struct sec_stream_in {
@@ -119,6 +127,13 @@ bool sec_is_btsco_device(snd_device_t out_snd_device, snd_device_t in_snd_device
 bool sec_get_btsco_sample_rate(snd_device_t snd_device, const char **rate_str, bool *is_rx_dev);
 void set_check_a2dp_restore_for_connect(struct audio_device *adev);
 int sec_set_parameters(struct audio_device *adev, struct str_parms *parms);
+
+void sec_set_need_update_upscaler(struct audio_device *adev, bool update);
+bool sec_get_need_update_upscaler(struct audio_device *adev);
+void sec_handle_uhq_configuration(struct stream_out *out, int format);
+void sec_update_uhq_output_stream(struct stream_out *out, int uhq_flag);
+void sec_check_and_set_uhq_output_cfg(struct stream_out *out, int uhq_flag);
+void sec_apply_upscaler_mixer(struct audio_device *adev, bool is_offload);
 
 #else
 
@@ -200,6 +215,14 @@ static inline bool sec_get_btsco_sample_rate(snd_device_t snd_device __unused,
 static inline void set_check_a2dp_restore_for_connect(struct audio_device *adev __unused) {}
 static inline int sec_set_parameters(struct audio_device *adev __unused,
                                      struct str_parms *parms __unused) { return 0; }
+static inline void sec_set_need_update_upscaler(struct audio_device *adev __unused,
+                                                bool update __unused) {}
+static inline bool sec_get_need_update_upscaler(struct audio_device *adev __unused)
+{
+    return false;
+}
+static inline void sec_apply_upscaler_mixer(struct audio_device *adev __unused,
+                                            bool is_offload __unused) {}
 
 #endif /* SEC_AUDIO_ENABLED */
 

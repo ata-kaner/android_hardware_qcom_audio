@@ -17,6 +17,7 @@
 #define LOG_TAG "audio_hw_sec"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,39 @@ static int fm_pcm_device_table[SEC_FM_DEV_MAX][2] = {
     [SEC_FM_DEV_USB_HEADPHONES] = {-1, -1},
 };
 
+static struct pcm_config pcm_config_deep_buffer_wide_res = {
+    .channels = 2,
+    .rate = 48000,
+    .period_size = 960,
+    .period_count = 4,
+    .format = PCM_FORMAT_S24_LE,
+    .start_threshold = 240,
+    .stop_threshold = INT_MAX,
+    .avail_min = 0,
+};
+
+static struct pcm_config pcm_config_uhqa = {
+    .channels = 2,
+    .rate = 192000,
+    .period_size = 3840,
+    .period_count = 4,
+    .format = PCM_FORMAT_S24_LE,
+    .start_threshold = 0,
+    .stop_threshold = 0,
+    .avail_min = 0,
+};
+
+static struct pcm_config pcm_config_suhqa = {
+    .channels = 2,
+    .rate = 384000,
+    .period_size = 7680,
+    .period_count = 4,
+    .format = PCM_FORMAT_S32_LE,
+    .start_threshold = 0,
+    .stop_threshold = 0,
+    .avail_min = 0,
+};
+
 struct audio_device *sec_get_audio_device_instance(void)
 {
     return g_sec_adev_inst;
@@ -74,6 +108,9 @@ int sec_adev_open(struct audio_device *adev)
     sdev->tty_mode_sim[0] = TTY_MODE_OFF;
     sdev->tty_mode_sim[1] = TTY_MODE_OFF;
     sdev->voice_device_info = -1;
+    sdev->ext_samplerate = 48000;
+    sdev->upscaler_mode = 0;
+    sdev->need_update_upscaler = false;
 
     adev->sec_adev = sdev;
     g_sec_adev_inst = adev;
@@ -340,6 +377,7 @@ void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms)
 {
     struct audio_device *adev;
     char value[32] = {0};
+    int val = 0;
 
     if (!out || !out->dev || !out->dev->sec_adev || !parms)
         return;
@@ -353,6 +391,193 @@ void sec_out_set_parameters(struct stream_out *out, struct str_parms *parms)
         sec_set_speaker_amp_control(adev);
         pthread_mutex_unlock(&adev->lock);
     }
+
+    if (str_parms_get_int(parms, "l_uhq_external_support_samplerate", &val) >= 0 && val > 0) {
+        pthread_mutex_lock(&adev->lock);
+        adev->sec_adev->ext_samplerate = (unsigned int)val;
+        ALOGD("%s: ext device ext_samplerate is %u", __func__, adev->sec_adev->ext_samplerate);
+        pthread_mutex_unlock(&adev->lock);
+    }
+
+    if (str_parms_get_int(parms, "l_uhq_update_format", &val) >= 0 &&
+        str_parms_get_str(parms, "l_uhq_wide_resolution_enable", value, sizeof(value)) >= 0) {
+        bool wide_res = (strcmp(value, "true") == 0);
+        pthread_mutex_lock(&out->pre_lock);
+        pthread_mutex_lock(&out->lock);
+        pthread_mutex_unlock(&out->pre_lock);
+        if ((val == 3 || val == 4) && out->sec_out &&
+            ((int)out->format != val || out->sec_out->wide_res_enabled != wide_res)) {
+            out->sec_out->wide_res_enabled = wide_res;
+            sec_handle_uhq_configuration(out, val);
+        }
+        pthread_mutex_unlock(&out->lock);
+    }
+
+    if (str_parms_get_str(parms, "l_effect_upscaler_mode", value, sizeof(value)) >= 0) {
+        val = atoi(value);
+        pthread_mutex_lock(&adev->lock);
+        if (val >= 0 && val <= 2) {
+            adev->sec_adev->need_update_upscaler = true;
+            adev->sec_adev->upscaler_mode = val;
+        }
+        pthread_mutex_unlock(&adev->lock);
+    }
+}
+
+void sec_set_need_update_upscaler(struct audio_device *adev, bool update)
+{
+    if (!adev || !adev->sec_adev)
+        return;
+    adev->sec_adev->need_update_upscaler = update;
+}
+
+bool sec_get_need_update_upscaler(struct audio_device *adev)
+{
+    if (!adev || !adev->sec_adev)
+        return false;
+    return adev->sec_adev->need_update_upscaler;
+}
+
+void sec_check_and_set_uhq_output_cfg(struct stream_out *out, int uhq_flag)
+{
+    if (!out)
+        return;
+
+    if (out->usecase != USECASE_AUDIO_PLAYBACK_DEEP_BUFFER) {
+        if (is_offload_usecase(out->usecase)) {
+            if (uhq_flag == 2) {
+                out->sample_rate = 48000;
+                out->bit_width = 24;
+            } else if (uhq_flag == 1) {
+                out->sample_rate = 192000;
+                out->bit_width = 24;
+            }
+        }
+        return;
+    }
+
+    if (uhq_flag == 1) {
+        out->config = pcm_config_uhqa;
+        out->format = AUDIO_FORMAT_PCM_24_BIT_PACKED;
+        out->bit_width = 24;
+    } else if (uhq_flag == 2) {
+        out->config = pcm_config_deep_buffer_wide_res;
+        out->format = AUDIO_FORMAT_PCM_24_BIT_PACKED;
+        out->bit_width = 24;
+    } else if (uhq_flag == 3) {
+        out->config = pcm_config_suhqa;
+        out->format = AUDIO_FORMAT_PCM_32_BIT;
+        out->bit_width = 32;
+    }
+}
+
+void sec_update_uhq_output_stream(struct stream_out *out, int uhq_flag)
+{
+    struct audio_device *adev;
+    bool is_deep_buf;
+
+    if (!out || !out->dev || !out->dev->sec_adev || !out->sec_out)
+        return;
+
+    adev = out->dev;
+    is_deep_buf = (out->usecase == USECASE_AUDIO_PLAYBACK_DEEP_BUFFER);
+
+    ALOGD("%s(%s): uhq_flag %d", __func__, use_case_table[out->usecase], uhq_flag);
+
+    pthread_mutex_lock(&out->lock);
+    pthread_mutex_lock(&adev->lock);
+
+    if (is_deep_buf) {
+        sec_check_and_set_uhq_output_cfg(out, uhq_flag);
+        out->hal_ip_format = out->format;
+        out->hal_op_format = out->format;
+        out->sample_rate = out->config.rate;
+    } else if (is_offload_usecase(out->usecase)) {
+        sec_check_and_set_uhq_output_cfg(out, uhq_flag);
+    }
+
+    if (out->sec_out->uhq_flag != uhq_flag) {
+        out->sec_out->uhq_flag = uhq_flag;
+        if (is_offload_usecase(out->usecase))
+            adev->sec_adev->need_update_upscaler = true;
+
+        if (is_deep_buf && out->pcm && !out->standby) {
+            ALOGD("%s: force pcm close output usecase(%s)", __func__,
+                  use_case_table[out->usecase]);
+            pcm_close(out->pcm);
+            out->pcm = NULL;
+            out->sec_out->pcm_reconfig = true;
+        }
+    }
+
+    pthread_mutex_unlock(&adev->lock);
+    pthread_mutex_unlock(&out->lock);
+}
+
+void sec_handle_uhq_configuration(struct stream_out *out, int format)
+{
+    int uhq_flag = 0;
+
+    if (!out || !out->dev || !out->dev->sec_adev || !out->sec_out)
+        return;
+
+    if (format == 4 &&
+        compare_device_type(&out->device_list, AUDIO_DEVICE_OUT_HDMI) &&
+        (out->flags & AUDIO_OUTPUT_FLAG_DIRECT_PCM)) {
+        unsigned int ch = out->config.channels;
+        out->format = AUDIO_FORMAT_PCM_24_BIT_PACKED;
+        out->config.format = PCM_FORMAT_S24_LE;
+        out->sec_out->pcm_reconfig = true;
+        if (ch > 0 && ch <= 8) {
+            out->config.period_count = 2;
+            out->config.period_size = 0x2d00 / (ch * 2);
+        }
+        out->config.rate = out->dev->sec_adev->ext_samplerate;
+        return;
+    }
+
+    if (format == 4)
+        uhq_flag = out->sec_out->wide_res_enabled ? 2 : 1;
+    else if (format == 3)
+        uhq_flag = 3;
+
+    pthread_mutex_unlock(&out->lock);
+    sec_update_uhq_output_stream(out, uhq_flag);
+    pthread_mutex_lock(&out->lock);
+}
+
+void sec_apply_upscaler_mixer(struct audio_device *adev, bool is_offload)
+{
+    struct listnode *node;
+    struct stream_out *offload_out = NULL;
+    int upscaler_val = 0;
+
+    if (!adev || !adev->sec_adev || !adev->sec_adev->need_update_upscaler)
+        return;
+
+    list_for_each(node, &adev->active_outputs_list) {
+        streams_output_ctxt_t *ctxt = node_to_item(node, streams_output_ctxt_t, list);
+        if (ctxt->output && ctxt->output->usecase == USECASE_AUDIO_PLAYBACK_OFFLOAD) {
+            offload_out = ctxt->output;
+            break;
+        }
+    }
+
+    if (!offload_out)
+        return;
+
+    if (!is_offload) {
+        upscaler_val = adev->sec_adev->upscaler_mode;
+    } else {
+        if (offload_out->app_type_cfg.sample_rate == 192000)
+            upscaler_val = 1;
+        else
+            upscaler_val = (offload_out->app_type_cfg.app_type == 0x11135) ? 2 : 0;
+    }
+
+    ALOGD("%s: set mixer value UPSCALER %d", __func__, upscaler_val);
+    sec_set_mixer_value_int(adev, "UPSCALER", upscaler_val);
+    adev->sec_adev->need_update_upscaler = false;
 }
 
 int sec_set_mixer_value_int(struct audio_device *adev, const char *ctl_name, int val)

@@ -5975,6 +5975,7 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer,
             platform_send_gain_dep_cal(adev->platform, last_known_cal_step);
             last_known_cal_step = -1;
         }
+        sec_apply_upscaler_mixer(adev, is_offload_usecase(out->usecase));
         pthread_mutex_unlock(&adev->lock);
 
         if ((out->is_iec61937_info_available == true) &&
@@ -8692,6 +8693,8 @@ int adev_open_output_stream(struct audio_hw_device *dev,
 
     pthread_mutex_lock(&adev->lock);
     list_add_tail(&adev->active_outputs_list, &out_ctxt->list);
+    if (is_offload_usecase(out->usecase))
+        sec_set_need_update_upscaler(adev, true);
     pthread_mutex_unlock(&adev->lock);
 
     ALOGV("%s: exit", __func__);
