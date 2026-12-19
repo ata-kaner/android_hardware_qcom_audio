@@ -2884,6 +2884,11 @@ void platform_set_echo_reference(struct audio_device *adev, bool enable,
             if (adev->mode == AUDIO_MODE_IN_COMMUNICATION)
                 strlcat(ec_ref_mixer_path, "-voip", MIXER_PATH_MAX_LENGTH);
         }
+#ifdef SEC_AUDIO_ENABLED
+        else if (voice_extn_compress_voip_is_active(adev)) {
+            strlcat(ec_ref_mixer_path, "-voip", MIXER_PATH_MAX_LENGTH);
+        }
+#endif
         strlcpy(my_data->ec_ref_mixer_path, ec_ref_mixer_path,
                     MIXER_PATH_MAX_LENGTH);
         /*
@@ -2902,6 +2907,12 @@ void platform_set_echo_reference(struct audio_device *adev, bool enable,
         else if (adev->snd_dev_ref_cnt[SND_DEVICE_OUT_DISPLAY_PORT1] > 0)
             strlcat(ec_ref_mixer_path, " display-port1",
                     MIXER_PATH_MAX_LENGTH);
+#ifdef SEC_AUDIO_ENABLED
+        else if (out_devices != NULL &&
+                 compare_device_type(out_devices, AUDIO_DEVICE_OUT_SPEAKER))
+            strlcat(ec_ref_mixer_path, " speaker",
+                    MIXER_PATH_MAX_LENGTH);
+#endif
         else if (compare_device_type(out_devices, AUDIO_DEVICE_OUT_EARPIECE))
             strlcat(ec_ref_mixer_path, " handset",
                     MIXER_PATH_MAX_LENGTH);

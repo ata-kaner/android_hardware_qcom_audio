@@ -1239,6 +1239,16 @@ int enable_audio_route(struct audio_device *adev,
                 in->ec_opened = true;
             }
         }
+#ifdef SEC_AUDIO_ENABLED
+        else if (usecase->id == USECASE_AUDIO_SPKR_VI_FEEDBACK &&
+                 (usecase->in_snd_device == SND_DEVICE_IN_CAPTURE_VI_FEEDBACK ||
+                  usecase->in_snd_device == SND_DEVICE_IN_CAPTURE_VI_FEEDBACK_MONO_1)) {
+            list_init(&out_devices);
+            update_device_list(&out_devices, AUDIO_DEVICE_OUT_SPEAKER, "", true);
+            platform_set_echo_reference(adev, true, &out_devices);
+            clear_devices(&out_devices);
+        }
+#endif
     } else if ((usecase->type == TRANSCODE_LOOPBACK_TX) || ((usecase->type == PCM_HFP_CALL) &&
         ((usecase->id == USECASE_AUDIO_HFP_SCO) || (usecase->id == USECASE_AUDIO_HFP_SCO_WB)) &&
         (usecase->in_snd_device == SND_DEVICE_IN_VOICE_SPEAKER_MIC_HFP_MMSECNS))) {
@@ -1283,6 +1293,15 @@ int enable_audio_route(struct audio_device *adev,
         platform_add_backend_name(mixer_path, snd_device, usecase);
     ALOGD("%s: apply mixer and update path: %s", __func__, mixer_path);
     ret = audio_route_apply_and_update_path(adev->audio_route, mixer_path);
+#ifdef SEC_AUDIO_ENABLED
+    if (usecase->id == USECASE_COMPRESS_VOIP_CALL &&
+        strstr(mixer_path, " speaker") != NULL) {
+        list_init(&out_devices);
+        update_device_list(&out_devices, AUDIO_DEVICE_OUT_SPEAKER, "", true);
+        platform_set_echo_reference(adev, true, &out_devices);
+        clear_devices(&out_devices);
+    }
+#endif
     sec_set_speaker_mute_control(adev, platform_get_snd_device_name(snd_device),
                                  usecase->type, false);
     if (usecase->type == PCM_PLAYBACK && usecase->stream.out)
@@ -1357,7 +1376,20 @@ int disable_audio_route(struct audio_device *adev,
             platform_set_echo_reference(in->dev, false, &out_devices);
             in->ec_opened = false;
         }
+#ifdef SEC_AUDIO_ENABLED
+        else if (usecase->id == USECASE_AUDIO_SPKR_VI_FEEDBACK &&
+                 (usecase->in_snd_device == SND_DEVICE_IN_CAPTURE_VI_FEEDBACK ||
+                  usecase->in_snd_device == SND_DEVICE_IN_CAPTURE_VI_FEEDBACK_MONO_1)) {
+            platform_set_echo_reference(adev, false, NULL);
+        }
+#endif
     }
+#ifdef SEC_AUDIO_ENABLED
+    else if (usecase->id == USECASE_COMPRESS_VOIP_CALL &&
+             strstr(mixer_path, " speaker") != NULL) {
+        platform_set_echo_reference(adev, false, NULL);
+    }
+#endif
     audio_extn_sound_trigger_update_stream_status(usecase, ST_EVENT_STREAM_FREE);
     audio_extn_listen_update_stream_status(usecase, LISTEN_EVENT_STREAM_FREE);
 
