@@ -35,6 +35,7 @@
 #include "platform_api.h"
 #include "platform.h"
 #include "voice_extn.h"
+#include "sec_audio.h"
 
 #ifdef DYNAMIC_LOG_ENABLED
 #include <log_xml_parser.h>
@@ -805,6 +806,8 @@ static int voip_start_call(struct audio_device *adev,
 
         voice_set_sidetone(adev, uc_info->out_snd_device, true);
         compress_voip_set_volume(adev, adev->voice.volume);
+        sec_set_dsp_aec_effect(adev, NULL);
+        sec_set_voip_effect_videocall(adev);
     } else {
         ALOGV("%s: voip usecase is already enabled", __func__);
         if (voip_data.out_stream)
